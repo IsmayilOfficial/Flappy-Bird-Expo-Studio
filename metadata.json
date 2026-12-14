@@ -1,0 +1,6 @@
+{
+  "name": "Flappy Bird Expo Studio",
+  "description": "Playable Flappy Bird clone modeled after kubowania/flappy-birds-react-native with live physics controls and exportable React Native & Expo source code.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
