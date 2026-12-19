@@ -1,36 +1,91 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GameStage } from './components/GameStage';
-import { PHYSICS_PRESETS } from './types/game';
-
-const BEST_SCORE_KEY = 'flappy_expo_best_score_v1';
+import {
+  MEDAL_TIERS,
+  PHYSICS_PRESETS,
+  ParrotSkinId,
+  SavedProgress,
+} from './types/game';
+import {
+  getNewlyUnlockedSkins,
+  loadProgress,
+  saveProgress,
+} from './utils/storage';
 
 export default function App() {
-  const [bestScore, setBestScore] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(BEST_SCORE_KEY);
-      return saved ? Math.max(0, parseInt(saved, 10) || 0) : 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [progress, setProgress] = useState<SavedProgress>(() => loadProgress());
 
   useEffect(() => {
-    try {
-      localStorage.setItem(BEST_SCORE_KEY, String(bestScore));
-    } catch {
-      // Ignore storage errors in restricted environments
-    }
-  }, [bestScore]);
+    saveProgress(progress);
+  }, [progress]);
 
-  const handleRunFinished = useCallback((score: number) => {
-    setBestScore((prev) => Math.max(prev, score));
+  const handleSelectSkin = useCallback((skinId: ParrotSkinId) => {
+    setProgress((prev) => ({
+      ...prev,
+      selectedSkin: skinId,
+    }));
   }, []);
 
+  const handleRunFinished = useCallback(
+    (score: number, fruitsCollected: number) => {
+      const prevBest = progress.bestScore;
+      const prevFruits = progress.totalFruits;
+      const nextBest = Math.max(prevBest, score);
+      const nextFruits = prevFruits + fruitsCollected;
+      const isNewBest = score > prevBest;
+      const newlyUnlockedSkins = getNewlyUnlockedSkins(
+        prevBest,
+        prevFruits,
+        nextBest,
+        nextFruits
+      );
+
+      setProgress((prev) => {
+        const mergedMedals = new Set(prev.unlockedMedals);
+        for (const tier of MEDAL_TIERS) {
+          if (score >= tier.minScore) {
+            mergedMedals.add(tier.id);
+          }
+        }
+
+        const nextScores = [
+          ...prev.highScores,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            score,
+            fruits: fruitsCollected,
+            skin: prev.selectedSkin,
+            timestamp: Date.now(),
+          },
+        ]
+          .sort((a, b) => b.score - a.score || b.fruits - a.fruits)
+          .slice(0, 5);
+
+        return {
+          ...prev,
+          bestScore: Math.max(prev.bestScore, score),
+          totalFruits: prev.totalFruits + fruitsCollected,
+          unlockedMedals: Array.from(mergedMedals),
+          highScores: nextScores,
+        };
+      });
+
+      return {
+        score,
+        fruits: fruitsCollected,
+        isNewBest,
+        newlyUnlockedSkins,
+      };
+    },
+    [progress.bestScore, progress.totalFruits]
+  );
+
   return (
-    <main className="h-dvh w-screen overflow-hidden bg-[#38BDF8]">
+    <main className="h-dvh w-screen overflow-hidden bg-[#0f2e1f]">
       <GameStage
         physics={PHYSICS_PRESETS.classic.config}
-        bestScore={bestScore}
+        progress={progress}
+        onSelectSkin={handleSelectSkin}
         onRunFinished={handleRunFinished}
       />
     </main>
