@@ -504,6 +504,32 @@ class ArcadeSoundEngine {
     }
   }
 
+  playMarimbaLoop() {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+
+    const now = ctx.currentTime;
+    const arpeggio = [523, 659, 784, 1046, 784, 659, 587, 659];
+    arpeggio.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = now + idx * 0.18;
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.045, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.17);
+    });
+  }
+
   playUnlock() {
     const audio = this.ensureContext();
     if (!audio) return;

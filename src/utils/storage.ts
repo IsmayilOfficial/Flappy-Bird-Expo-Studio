@@ -15,6 +15,10 @@ const DEFAULT_PROGRESS: SavedProgress = {
   totalFruits: 0,
   bestStreak: 0,
   selectedSkin: 'scarlet',
+  equippedHat: 'none',
+  equippedGlasses: 'none',
+  unlockedHats: ['none'],
+  unlockedGlasses: ['none'],
   unlockedMedals: [],
   highScores: [],
 };
@@ -35,6 +39,10 @@ export function loadProgress(): SavedProgress {
         totalFruits: Math.max(0, Number(parsed.totalFruits) || 0),
         bestStreak: Math.max(0, Number(parsed.bestStreak) || 0),
         selectedSkin: validSkin,
+        equippedHat: (parsed.equippedHat as SavedProgress['equippedHat']) || 'none',
+        equippedGlasses: (parsed.equippedGlasses as SavedProgress['equippedGlasses']) || 'none',
+        unlockedHats: Array.isArray(parsed.unlockedHats) ? parsed.unlockedHats : ['none'],
+        unlockedGlasses: Array.isArray(parsed.unlockedGlasses) ? parsed.unlockedGlasses : ['none'],
         unlockedMedals: Array.isArray(parsed.unlockedMedals)
           ? (parsed.unlockedMedals.filter((m) =>
               MEDAL_TIERS.some((t) => t.id === m)
@@ -43,6 +51,8 @@ export function loadProgress(): SavedProgress {
         highScores: Array.isArray(parsed.highScores)
           ? parsed.highScores.slice(0, 5)
           : [],
+        dailyChallengeDate: parsed.dailyChallengeDate,
+        dailyChallengeScore: parsed.dailyChallengeScore,
       };
     }
 

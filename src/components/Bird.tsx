@@ -2,6 +2,8 @@ import React from 'react';
 import {
   BIRD_HEIGHT,
   BIRD_WIDTH,
+  GlassesType,
+  HatType,
   ParrotSkinId,
   getSkinById,
 } from '../types/game';
@@ -12,6 +14,8 @@ interface BirdProps {
   rotation: number;
   wingUp: boolean;
   skin?: ParrotSkinId;
+  hat?: HatType;
+  glasses?: GlassesType;
   squash?: number;
   isCrashed?: boolean;
   showHitbox?: boolean;
@@ -24,6 +28,8 @@ export const Bird: React.FC<BirdProps> = ({
   rotation,
   wingUp,
   skin = 'scarlet',
+  hat = 'none',
+  glasses = 'none',
   squash = 1,
   isCrashed = false,
   showHitbox = false,
@@ -47,6 +53,8 @@ export const Bird: React.FC<BirdProps> = ({
         paletteId={palette.id}
         wingUp={wingUp}
         isCrashed={isCrashed}
+        hat={hat}
+        glasses={glasses}
         size={76}
         className="absolute -left-[18px] -top-[11px] drop-shadow-[0_4px_6px_rgba(6,32,20,0.38)]"
       />
@@ -70,6 +78,8 @@ interface ParrotSvgProps {
   paletteId: ParrotSkinId;
   wingUp?: boolean;
   isCrashed?: boolean;
+  hat?: HatType;
+  glasses?: GlassesType;
   size?: number;
   className?: string;
 }
@@ -78,6 +88,8 @@ export const ParrotSvg: React.FC<ParrotSvgProps> = ({
   paletteId,
   wingUp = false,
   isCrashed = false,
+  hat = 'none',
+  glasses = 'none',
   size = 68,
   className = '',
 }) => {
@@ -218,6 +230,48 @@ export const ParrotSvg: React.FC<ParrotSvgProps> = ({
           <circle cx="33.1" cy="11.4" r="1.05" fill="#FFFFFF" />
           <circle cx="31.3" cy="13.4" r="0.45" fill="#FFFFFF" opacity="0.85" />
         </>
+      )}
+
+      {/* Equipped Glasses Overlay */}
+      {glasses === 'aviator' && (
+        <g>
+          <path d="M28 11.5H35.5C36.2 11.5 36.8 12.2 36.5 13C36 14.5 34.5 15.5 32 15.5C29.5 15.5 28 14.5 27.5 13C27.2 12.2 27.8 11.5 28 11.5Z" fill="#1E293B" stroke="#FACC15" strokeWidth="1.2" />
+          <path d="M30 13L34 13" stroke="#FACC15" strokeWidth="1" />
+        </g>
+      )}
+      {glasses === 'star' && (
+        <g>
+          <polygon points="32,9 33.2,11.5 36,12 34,14 34.5,16.8 32,15.4 29.5,16.8 30,14 28,12 30.8,11.5" fill="#FACC15" stroke="#1E293B" strokeWidth="1" />
+        </g>
+      )}
+      {glasses === 'shades' && (
+        <g>
+          <path d="M28 10.5H36C36.8 10.5 37.2 11.4 36.6 12C35.5 13.2 34 14.2 32 14.2C30 14.2 28.5 13.2 27.4 12C26.8 11.4 27.2 10.5 28 10.5Z" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.2" />
+          <path d="M29 11.5L33 12.5" stroke="#38BDF8" strokeWidth="1" opacity="0.8" />
+        </g>
+      )}
+
+      {/* Equipped Hat Overlay */}
+      {hat === 'captain' && (
+        <g transform="translate(17, -5)">
+          <path d="M4 8H20C21.2 8 22 9 21.5 10.2L19.5 14H6.5L4.5 10.2C4 9 4.8 8 6 8Z" fill="#1E293B" stroke="#FACC15" strokeWidth="1.4" />
+          <rect x="7" y="5" width="10" height="4" rx="1.5" fill="#FFFFFF" stroke="#1E293B" strokeWidth="1.2" />
+          <path d="M6 14C8 16 16 16 18 14" stroke="#FACC15" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      )}
+      {hat === 'party' && (
+        <g transform="translate(18, -8)">
+          <polygon points="10,0 2,16 18,16" fill="#EC4899" stroke="#1E293B" strokeWidth="1.4" />
+          <circle cx="10" cy="0" r="2.5" fill="#FACC15" stroke="#1E293B" strokeWidth="1.2" />
+          <path d="M5 10L15 13" stroke="#FACC15" strokeWidth="1.5" strokeLinecap="round" />
+        </g>
+      )}
+      {hat === 'straw' && (
+        <g transform="translate(16, -6)">
+          <ellipse cx="12" cy="8" rx="11" ry="3.5" fill="#FDE68A" stroke="#B45309" strokeWidth="1.4" />
+          <path d="M6 7C6 2 18 2 18 7Z" fill="#FDE68A" stroke="#B45309" strokeWidth="1.4" />
+          <rect x="6" y="6" width="12" height="2" fill="#EF4444" />
+        </g>
       )}
 
       {/* Sculpted curved macaw beak */}

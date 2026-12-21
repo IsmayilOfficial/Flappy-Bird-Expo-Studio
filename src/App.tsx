@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GameStage } from './components/GameStage';
 import {
+  GLASSES_CONFIGS,
+  HAT_CONFIGS,
+  GlassesType,
+  HatType,
   MEDAL_TIERS,
   PHYSICS_PRESETS,
   ParrotSkinId,
   SavedProgress,
+  isGlassesUnlocked,
+  isHatUnlocked,
 } from './types/game';
 import {
   getNewlyUnlockedSkins,
@@ -24,6 +30,38 @@ export default function App() {
       ...prev,
       selectedSkin: skinId,
     }));
+  }, []);
+
+  const handleSelectHat = useCallback((hat: HatType) => {
+    setProgress((prev) => {
+      const hatCfg = HAT_CONFIGS.find((h) => h.id === hat);
+      if (
+        hatCfg &&
+        !isHatUnlocked(hatCfg, prev.bestScore, prev.totalFruits)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        equippedHat: hat,
+      };
+    });
+  }, []);
+
+  const handleSelectGlasses = useCallback((glasses: GlassesType) => {
+    setProgress((prev) => {
+      const gCfg = GLASSES_CONFIGS.find((g) => g.id === glasses);
+      if (
+        gCfg &&
+        !isGlassesUnlocked(gCfg, prev.bestScore, prev.totalFruits)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        equippedGlasses: glasses,
+      };
+    });
   }, []);
 
   const handleRunFinished = useCallback(
@@ -89,8 +127,11 @@ export default function App() {
         physics={PHYSICS_PRESETS.classic.config}
         progress={progress}
         onSelectSkin={handleSelectSkin}
+        onSelectHat={handleSelectHat}
+        onSelectGlasses={handleSelectGlasses}
         onRunFinished={handleRunFinished}
       />
     </main>
   );
 }
+

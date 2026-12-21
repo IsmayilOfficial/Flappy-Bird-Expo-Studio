@@ -15,16 +15,24 @@ import {
   BIRD_HEIGHT,
   BIRD_WIDTH,
   FRUIT_CONFIGS,
+  GLASSES_CONFIGS,
   GROUND_HEIGHT,
   GameState,
+  HAT_CONFIGS,
   MEDAL_TIERS,
   PARROT_SKINS,
+  ChallengeModifier,
+  GlassesType,
+  HatType,
   ParrotSkinId,
   PhysicsConfig,
   SavedProgress,
+  WeatherType,
   FruitKind,
   getMedalForScore,
   getSkinById,
+  isGlassesUnlocked,
+  isHatUnlocked,
   isSkinUnlocked,
 } from '../types/game';
 import { soundEngine } from '../utils/sound';
@@ -91,6 +99,8 @@ interface GameStageProps {
   physics: PhysicsConfig;
   progress: SavedProgress;
   onSelectSkin: (skinId: ParrotSkinId) => void;
+  onSelectHat: (hat: HatType) => void;
+  onSelectGlasses: (glasses: GlassesType) => void;
   onRunFinished: (
     score: number,
     fruitsCollected: number,
@@ -168,6 +178,8 @@ export const GameStage: React.FC<GameStageProps> = ({
   physics,
   progress,
   onSelectSkin,
+  onSelectHat,
+  onSelectGlasses,
   onRunFinished,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -176,12 +188,32 @@ export const GameStage: React.FC<GameStageProps> = ({
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
   }));
 
+  const [activeModifier, setActiveModifier] = useState<ChallengeModifier>('standard');
+  const [skinsTab, setSkinsTab] = useState<'skins' | 'hats' | 'glasses'>('skins');
+
+  const effectivePhysics = React.useMemo(() => {
+    let cfg = { ...physics };
+    if (activeModifier === 'turbo') {
+      cfg.pipeSpeed *= 1.22;
+      cfg.gravity *= 1.08;
+    } else if (activeModifier === 'breezy') {
+      cfg.pipeGap += 24;
+      cfg.gravity *= 0.92;
+    } else if (activeModifier === 'stormy') {
+      cfg.gravity *= 1.06;
+      cfg.pipeSpeed *= 1.08;
+    }
+    return cfg;
+  }, [physics, activeModifier]);
+
+  const activeWeather: WeatherType = activeModifier === 'stormy' ? 'storm' : 'none';
+
   const stageWidth = viewport.width;
   const stageHeight = viewport.height;
   const playableHeight = Math.max(300, stageHeight - GROUND_HEIGHT);
   const birdLeft = Math.min(210, Math.max(72, Math.round(stageWidth * 0.22)));
   const effectiveGap = Math.min(
-    physics.pipeGap,
+    effectivePhysics.pipeGap,
     Math.max(138, Math.round(playableHeight * 0.35))
   );
 
@@ -202,7 +234,7 @@ export const GameStage: React.FC<GameStageProps> = ({
       stageWidth,
       playableHeight,
       effectiveGap,
-      physics.pipeWidth
+      effectivePhysics.pipeWidth
     );
     return {
       birdY: playableHeight / 2 - BIRD_HEIGHT / 2,
@@ -215,8 +247,8 @@ export const GameStage: React.FC<GameStageProps> = ({
     };
   });
 
-  const physicsRef = useRef(physics);
-  physicsRef.current = physics;
+  const physicsRef = useRef(effectivePhysics);
+  physicsRef.current = effectivePhysics;
 
   const skinRef = useRef(getSkinById(progress.selectedSkin));
   skinRef.current = getSkinById(progress.selectedSkin);
@@ -548,6 +580,17 @@ export const GameStage: React.FC<GameStageProps> = ({
       return next;
     });
   }, []);
+
+  // Background marimba melody loop
+  useEffect(() => {
+    if (gameState !== 'PLAYING' || muted) return;
+    const interval = window.setInterval(() => {
+      if (gameStateRef.current === 'PLAYING') {
+        soundEngine.playMarimbaLoop();
+      }
+    }, 7800);
+    return () => window.clearInterval(interval);
+  }, [gameState, muted]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -930,6 +973,7 @@ export const GameStage: React.FC<GameStageProps> = ({
         stageWidth={stageWidth}
         moving={isWorldMoving}
         score={cycleScore}
+        weather={activeWeather}
       />
 
       {/* Top In-Game HUD */}
@@ -1037,6 +1081,8 @@ export const GameStage: React.FC<GameStageProps> = ({
         rotation={renderState.rotation}
         wingUp={renderState.wingUp}
         skin={progress.selectedSkin}
+        hat={progress.equippedHat}
+        glasses={progress.equippedGlasses}
         squash={renderState.squash}
         isCrashed={gameState === 'GAME_OVER'}
       />
@@ -1097,6 +1143,23 @@ export const GameStage: React.FC<GameStageProps> = ({
           </div>
 
           <div className="flex flex-col items-center gap-3">
+            <div className="flex items-center gap-1 rounded-xl border border-emerald-400/25 bg-emerald-950/85 p-1 backdrop-blur-xs">
+              {(['standard', 'stormy', 'turbo', 'breezy'] as ChallengeModifier[]).map((mod) => (
+                <button
+                  key={mod}
+                  type="button"
+                  onClick={() => setActiveModifier(mod)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition-colors ${
+                    activeModifier === mod
+                      ? 'bg-amber-400 text-emerald-950 shadow-sm'
+                      : 'text-emerald-200 hover:text-white'
+                  }`}
+                >
+                  {mod}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={() => flap()}
@@ -1310,18 +1373,18 @@ export const GameStage: React.FC<GameStageProps> = ({
         </div>
       )}
 
-      {/* Parrot Skins Modal */}
+      {/* Parrot Customisation Modal */}
       {activeModal === 'skins' && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-emerald-950/70 px-4 backdrop-blur-[2px]">
           <div
             role="dialog"
-            aria-label="Parrot Skins"
+            aria-label="Parrot Customisation"
             className="animate-modal-in w-full max-w-[390px] rounded-2xl border border-emerald-500/25 bg-emerald-950/95 p-6 shadow-[0_24px_60px_rgba(2,24,14,0.75)]"
           >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-white">
-                  Parrot Skins
+                  Parrot Customisation
                 </h2>
                 <p className="mt-0.5 text-xs text-emerald-300/85">
                   {activeSkin.name} · {progress.totalFruits} fruit collected
@@ -1330,81 +1393,216 @@ export const GameStage: React.FC<GameStageProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveModal('none')}
-                aria-label="Close skins"
+                aria-label="Close customisation"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-700/60 bg-emerald-900/90 text-emerald-100 transition-colors hover:bg-emerald-800"
               >
                 <X size={17} />
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 max-h-[64vh] overflow-y-auto pr-0.5">
-              {PARROT_SKINS.map((skin, idx) => {
-                const unlocked = isSkinUnlocked(
-                  skin,
-                  progress.bestScore,
-                  progress.totalFruits
-                );
-                const selected = progress.selectedSkin === skin.id;
-                const isLastOdd =
-                  idx === PARROT_SKINS.length - 1 && PARROT_SKINS.length % 2 === 1;
+            {/* Tab Navigation */}
+            <div className="mt-3.5 grid grid-cols-3 gap-1 rounded-xl bg-emerald-900/80 p-1">
+              {(['skins', 'hats', 'glasses'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setSkinsTab(tab)}
+                  className={`rounded-lg py-1.5 text-xs font-bold capitalize transition-colors ${
+                    skinsTab === tab
+                      ? 'bg-amber-400 text-emerald-950 shadow-sm'
+                      : 'text-emerald-200 hover:text-white'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
 
-                return (
-                  <button
-                    key={skin.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => {
-                      if (unlocked) {
-                        onSelectSkin(skin.id);
-                        soundEngine.playFruit(1);
-                      }
-                    }}
-                    className={`relative flex rounded-xl border p-3.5 transition-all duration-150 ${
-                      isLastOdd
-                        ? 'col-span-2 flex-row items-center justify-between px-4 text-left'
-                        : 'flex-col items-center text-center'
-                    } ${
-                      selected
-                        ? 'border-amber-400 bg-emerald-800/85 ring-2 ring-amber-400/25'
-                        : unlocked
-                        ? 'border-emerald-700/70 bg-emerald-900/55 hover:border-emerald-500 hover:bg-emerald-900/80'
-                        : 'border-emerald-800/60 bg-emerald-950/80 opacity-75 cursor-not-allowed'
-                    }`}
-                  >
-                    <div
-                      className={`flex items-center justify-center ${
-                        isLastOdd ? 'h-12 w-16' : 'h-12'
+            <div className="mt-4 grid grid-cols-2 gap-3 max-h-[58vh] overflow-y-auto pr-0.5">
+              {skinsTab === 'skins' &&
+                PARROT_SKINS.map((skin, idx) => {
+                  const unlocked = isSkinUnlocked(
+                    skin,
+                    progress.bestScore,
+                    progress.totalFruits
+                  );
+                  const selected = progress.selectedSkin === skin.id;
+                  const isLastOdd =
+                    idx === PARROT_SKINS.length - 1 && PARROT_SKINS.length % 2 === 1;
+
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => {
+                        if (unlocked) {
+                          onSelectSkin(skin.id);
+                          soundEngine.playFruit(1);
+                        }
+                      }}
+                      className={`relative flex rounded-xl border p-3.5 transition-all duration-150 ${
+                        isLastOdd
+                          ? 'col-span-2 flex-row items-center justify-between px-4 text-left'
+                          : 'flex-col items-center text-center'
+                      } ${
+                        selected
+                          ? 'border-amber-400 bg-emerald-800/85 ring-2 ring-amber-400/25'
+                          : unlocked
+                          ? 'border-emerald-700/70 bg-emerald-900/55 hover:border-emerald-500 hover:bg-emerald-900/80'
+                          : 'border-emerald-800/60 bg-emerald-950/80 opacity-75 cursor-not-allowed'
                       }`}
                     >
-                      <ParrotSvg
-                        paletteId={skin.id}
-                        size={56}
-                        wingUp={selected}
-                        className={unlocked ? '' : 'grayscale opacity-75'}
-                      />
-                    </div>
-                    <div className={isLastOdd ? 'flex-1 pl-3' : 'mt-1.5'}>
-                      <div className="text-xs font-bold text-white">
-                        {skin.name}
-                      </div>
                       <div
-                        className={`mt-0.5 flex items-center gap-1 text-[11px] ${
-                          isLastOdd ? 'justify-start' : 'justify-center'
-                        } ${selected ? 'font-semibold text-amber-300' : 'text-emerald-300/85'}`}
+                        className={`flex items-center justify-center ${
+                          isLastOdd ? 'h-12 w-16' : 'h-12'
+                        }`}
                       >
-                        {!unlocked && <Lock size={10} />}
-                        <span>
-                          {selected
-                            ? 'Equipped'
-                            : unlocked
-                            ? 'Tap to equip'
-                            : skin.unlockHint}
-                        </span>
+                        <ParrotSvg
+                          paletteId={skin.id}
+                          size={56}
+                          wingUp={selected}
+                          className={unlocked ? '' : 'grayscale opacity-75'}
+                        />
                       </div>
-                    </div>
-                  </button>
-                );
-              })}
+                      <div className={isLastOdd ? 'flex-1 pl-3' : 'mt-1.5'}>
+                        <div className="text-xs font-bold text-white">
+                          {skin.name}
+                        </div>
+                        <div
+                          className={`mt-0.5 flex items-center gap-1 text-[11px] ${
+                            isLastOdd ? 'justify-start' : 'justify-center'
+                          } ${selected ? 'font-semibold text-amber-300' : 'text-emerald-300/85'}`}
+                        >
+                          {!unlocked && <Lock size={10} />}
+                          <span>
+                            {selected
+                              ? 'Equipped'
+                              : unlocked
+                              ? 'Tap to equip'
+                              : skin.unlockHint}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+
+              {skinsTab === 'hats' &&
+                HAT_CONFIGS.map((hat) => {
+                  const unlocked = isHatUnlocked(
+                    hat,
+                    progress.bestScore,
+                    progress.totalFruits
+                  );
+                  const selected = progress.equippedHat === hat.id;
+
+                  return (
+                    <button
+                      key={hat.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => {
+                        if (unlocked) {
+                          onSelectHat(hat.id);
+                          soundEngine.playFruit(1);
+                        }
+                      }}
+                      className={`relative flex flex-col items-center rounded-xl border p-3.5 text-center transition-all duration-150 ${
+                        selected
+                          ? 'border-amber-400 bg-emerald-800/85 ring-2 ring-amber-400/25'
+                          : unlocked
+                          ? 'border-emerald-700/70 bg-emerald-900/55 hover:border-emerald-500 hover:bg-emerald-900/80'
+                          : 'border-emerald-800/60 bg-emerald-950/80 opacity-75 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex h-12 items-center justify-center">
+                        <ParrotSvg
+                          paletteId={progress.selectedSkin}
+                          hat={hat.id}
+                          size={52}
+                        />
+                      </div>
+                      <div className="mt-1.5">
+                        <div className="text-xs font-bold text-white">
+                          {hat.name}
+                        </div>
+                        <div
+                          className={`mt-0.5 flex items-center justify-center gap-1 text-[11px] ${
+                            selected ? 'font-semibold text-amber-300' : 'text-emerald-300/85'
+                          }`}
+                        >
+                          {!unlocked && <Lock size={10} />}
+                          <span>
+                            {selected
+                              ? 'Equipped'
+                              : unlocked
+                              ? 'Tap to equip'
+                              : hat.unlockHint}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+
+              {skinsTab === 'glasses' &&
+                GLASSES_CONFIGS.map((glasses) => {
+                  const unlocked = isGlassesUnlocked(
+                    glasses,
+                    progress.bestScore,
+                    progress.totalFruits
+                  );
+                  const selected = progress.equippedGlasses === glasses.id;
+
+                  return (
+                    <button
+                      key={glasses.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => {
+                        if (unlocked) {
+                          onSelectGlasses(glasses.id);
+                          soundEngine.playFruit(1);
+                        }
+                      }}
+                      className={`relative flex flex-col items-center rounded-xl border p-3.5 text-center transition-all duration-150 ${
+                        selected
+                          ? 'border-amber-400 bg-emerald-800/85 ring-2 ring-amber-400/25'
+                          : unlocked
+                          ? 'border-emerald-700/70 bg-emerald-900/55 hover:border-emerald-500 hover:bg-emerald-900/80'
+                          : 'border-emerald-800/60 bg-emerald-950/80 opacity-75 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex h-12 items-center justify-center">
+                        <ParrotSvg
+                          paletteId={progress.selectedSkin}
+                          glasses={glasses.id}
+                          size={52}
+                        />
+                      </div>
+                      <div className="mt-1.5">
+                        <div className="text-xs font-bold text-white">
+                          {glasses.name}
+                        </div>
+                        <div
+                          className={`mt-0.5 flex items-center justify-center gap-1 text-[11px] ${
+                            selected ? 'font-semibold text-amber-300' : 'text-emerald-300/85'
+                          }`}
+                        >
+                          {!unlocked && <Lock size={10} />}
+                          <span>
+                            {selected
+                              ? 'Equipped'
+                              : unlocked
+                              ? 'Tap to equip'
+                              : glasses.unlockHint}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
             </div>
           </div>
         </div>

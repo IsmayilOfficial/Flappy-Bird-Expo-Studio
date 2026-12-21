@@ -1,5 +1,5 @@
 import React from 'react';
-import { GROUND_HEIGHT } from '../types/game';
+import { GROUND_HEIGHT, WeatherType } from '../types/game';
 
 export type AtmosphereMood = 'morning' | 'sunset' | 'night';
 
@@ -44,6 +44,7 @@ interface JungleBackdropProps {
   stageWidth: number;
   moving: boolean;
   score: number;
+  weather?: WeatherType;
 }
 
 const DAY_FIREFLIES = [
@@ -84,6 +85,7 @@ export const JungleBackdrop: React.FC<JungleBackdropProps> = ({
   stageWidth,
   moving,
   score,
+  weather = 'none',
 }) => {
   const cloudTiles = Math.max(4, Math.ceil(stageWidth / 220) + 2);
   const { sunsetAlpha, nightAlpha } = getAtmospherePhase(score);
@@ -91,6 +93,7 @@ export const JungleBackdrop: React.FC<JungleBackdropProps> = ({
   const sunbeamOpacity = Math.max(0.08, 1 - nightAlpha * 0.88);
   const butterflyOpacity = Math.max(0.14, 1 - nightAlpha * 0.86);
   const fireflyOpacity = Math.min(1, 0.42 + sunsetAlpha * 0.34 + nightAlpha * 0.58);
+
 
   return (
     <>
@@ -518,6 +521,22 @@ export const JungleBackdrop: React.FC<JungleBackdropProps> = ({
           <rect width="100%" height="100%" fill="url(#top-canopy-vines)" />
         </svg>
       </div>
+
+      {/* Tropical Rain & Storm Overlays */}
+      {(weather === 'rain' || weather === 'storm') && (
+        <div className="pointer-events-none absolute inset-0 z-12 overflow-hidden" aria-hidden="true">
+          <div className="absolute inset-0 bg-blue-950/25" />
+          <div
+            className={`absolute inset-0 ${moving ? 'animate-rain-fall' : ''}`}
+            style={{
+              backgroundImage:
+                'linear-gradient(to bottom, transparent, rgba(147, 197, 253, 0.5)), linear-gradient(to bottom, transparent, rgba(224, 242, 254, 0.4))',
+              backgroundSize: '2px 40px',
+              opacity: 0.8,
+            }}
+          />
+        </div>
+      )}
     </>
   );
 };

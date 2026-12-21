@@ -27,13 +27,27 @@ export interface HighScoreEntry {
   bestStreak?: number;
 }
 
+export type ChallengeModifier = 'standard' | 'stormy' | 'turbo' | 'breezy';
+
+export type WeatherType = 'none' | 'rain' | 'storm';
+
+export type HatType = 'none' | 'captain' | 'party' | 'straw';
+
+export type GlassesType = 'none' | 'aviator' | 'star' | 'shades';
+
 export interface SavedProgress {
   bestScore: number;
   totalFruits: number;
   bestStreak: number;
   selectedSkin: ParrotSkinId;
+  equippedHat: HatType;
+  equippedGlasses: GlassesType;
+  unlockedHats: HatType[];
+  unlockedGlasses: GlassesType[];
   unlockedMedals: MedalId[];
   highScores: HighScoreEntry[];
+  dailyChallengeDate?: string;
+  dailyChallengeScore?: number;
 }
 
 export interface MedalTier {
@@ -347,3 +361,56 @@ export function getMedalForScore(score: number): MedalTier | null {
   }
   return null;
 }
+
+export interface HatConfig {
+  id: HatType;
+  name: string;
+  unlockHint: string;
+  unlockScore?: number;
+  unlockFruits?: number;
+}
+
+export interface GlassesConfig {
+  id: GlassesType;
+  name: string;
+  unlockHint: string;
+  unlockScore?: number;
+  unlockFruits?: number;
+}
+
+export const HAT_CONFIGS: HatConfig[] = [
+  { id: 'none', name: 'No Hat', unlockHint: 'Default' },
+  { id: 'straw', name: 'Straw Sunhat', unlockHint: 'Score 8', unlockScore: 8 },
+  { id: 'captain', name: 'Captain Cap', unlockHint: 'Collect 15 fruit', unlockFruits: 15 },
+  { id: 'party', name: 'Party Cone', unlockHint: 'Score 20', unlockScore: 20 },
+];
+
+export const GLASSES_CONFIGS: GlassesConfig[] = [
+  { id: 'none', name: 'No Glasses', unlockHint: 'Default' },
+  { id: 'shades', name: 'Cool Shades', unlockHint: 'Score 5', unlockScore: 5 },
+  { id: 'aviator', name: 'Aviators', unlockHint: 'Collect 10 fruit', unlockFruits: 10 },
+  { id: 'star', name: 'Star Glasses', unlockHint: 'Score 15', unlockScore: 15 },
+];
+
+export function isHatUnlocked(
+  hat: HatConfig,
+  bestScore: number,
+  totalFruits: number
+): boolean {
+  if (hat.id === 'none') return true;
+  if (hat.unlockScore !== undefined && bestScore < hat.unlockScore) return false;
+  if (hat.unlockFruits !== undefined && totalFruits < hat.unlockFruits) return false;
+  return true;
+}
+
+export function isGlassesUnlocked(
+  glasses: GlassesConfig,
+  bestScore: number,
+  totalFruits: number
+): boolean {
+  if (glasses.id === 'none') return true;
+  if (glasses.unlockScore !== undefined && bestScore < glasses.unlockScore) return false;
+  if (glasses.unlockFruits !== undefined && totalFruits < glasses.unlockFruits) return false;
+  return true;
+}
+
