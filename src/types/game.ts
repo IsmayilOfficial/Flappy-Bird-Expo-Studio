@@ -42,8 +42,10 @@ export interface SavedProgress {
   selectedSkin: ParrotSkinId;
   equippedHat: HatType;
   equippedGlasses: GlassesType;
+  equippedPet: PetCompanionId;
   unlockedHats: HatType[];
   unlockedGlasses: GlassesType[];
+  unlockedPets: PetCompanionId[];
   unlockedMedals: MedalId[];
   highScores: HighScoreEntry[];
   dailyChallengeDate?: string;
@@ -413,4 +415,35 @@ export function isGlassesUnlocked(
   if (glasses.unlockFruits !== undefined && totalFruits < glasses.unlockFruits) return false;
   return true;
 }
+
+export type PetCompanionId = 'none' | 'toucan' | 'parakeet' | 'frog';
+
+export interface PetConfig {
+  id: PetCompanionId;
+  name: string;
+  unlockHint: string;
+  unlockScore?: number;
+  unlockFruits?: number;
+  color: string;
+  beakColor: string;
+}
+
+export const PET_CONFIGS: PetConfig[] = [
+  { id: 'none', name: 'No Companion', unlockHint: 'Default', color: 'transparent', beakColor: 'transparent' },
+  { id: 'parakeet', name: 'Little Parakeet', unlockHint: 'Score 5', unlockScore: 5, color: '#38BDF8', beakColor: '#FACC15' },
+  { id: 'toucan', name: 'Baby Toucan', unlockHint: 'Collect 12 fruit', unlockFruits: 12, color: '#1E293B', beakColor: '#FB923C' },
+  { id: 'frog', name: 'Tree Frog Buddy', unlockHint: 'Score 18', unlockScore: 18, color: '#22C55E', beakColor: '#F43F5E' },
+];
+
+export function isPetUnlocked(
+  pet: PetConfig,
+  bestScore: number,
+  totalFruits: number
+): boolean {
+  if (pet.id === 'none') return true;
+  if (pet.unlockScore !== undefined && bestScore < pet.unlockScore) return false;
+  if (pet.unlockFruits !== undefined && totalFruits < pet.unlockFruits) return false;
+  return true;
+}
+
 

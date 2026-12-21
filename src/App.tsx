@@ -3,14 +3,17 @@ import { GameStage } from './components/GameStage';
 import {
   GLASSES_CONFIGS,
   HAT_CONFIGS,
+  PET_CONFIGS,
   GlassesType,
   HatType,
   MEDAL_TIERS,
   PHYSICS_PRESETS,
   ParrotSkinId,
+  PetCompanionId,
   SavedProgress,
   isGlassesUnlocked,
   isHatUnlocked,
+  isPetUnlocked,
 } from './types/game';
 import {
   getNewlyUnlockedSkins,
@@ -60,6 +63,22 @@ export default function App() {
       return {
         ...prev,
         equippedGlasses: glasses,
+      };
+    });
+  }, []);
+
+  const handleSelectPet = useCallback((pet: PetCompanionId) => {
+    setProgress((prev) => {
+      const petCfg = PET_CONFIGS.find((p) => p.id === pet);
+      if (
+        petCfg &&
+        !isPetUnlocked(petCfg, prev.bestScore, prev.totalFruits)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        equippedPet: pet,
       };
     });
   }, []);
@@ -129,6 +148,7 @@ export default function App() {
         onSelectSkin={handleSelectSkin}
         onSelectHat={handleSelectHat}
         onSelectGlasses={handleSelectGlasses}
+        onSelectPet={handleSelectPet}
         onRunFinished={handleRunFinished}
       />
     </main>

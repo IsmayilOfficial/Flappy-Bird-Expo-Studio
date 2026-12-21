@@ -17,8 +17,10 @@ const DEFAULT_PROGRESS: SavedProgress = {
   selectedSkin: 'scarlet',
   equippedHat: 'none',
   equippedGlasses: 'none',
+  equippedPet: 'none',
   unlockedHats: ['none'],
   unlockedGlasses: ['none'],
+  unlockedPets: ['none'],
   unlockedMedals: [],
   highScores: [],
 };
@@ -41,8 +43,10 @@ export function loadProgress(): SavedProgress {
         selectedSkin: validSkin,
         equippedHat: (parsed.equippedHat as SavedProgress['equippedHat']) || 'none',
         equippedGlasses: (parsed.equippedGlasses as SavedProgress['equippedGlasses']) || 'none',
+        equippedPet: (parsed.equippedPet as SavedProgress['equippedPet']) || 'none',
         unlockedHats: Array.isArray(parsed.unlockedHats) ? parsed.unlockedHats : ['none'],
         unlockedGlasses: Array.isArray(parsed.unlockedGlasses) ? parsed.unlockedGlasses : ['none'],
+        unlockedPets: Array.isArray(parsed.unlockedPets) ? parsed.unlockedPets : ['none'],
         unlockedMedals: Array.isArray(parsed.unlockedMedals)
           ? (parsed.unlockedMedals.filter((m) =>
               MEDAL_TIERS.some((t) => t.id === m)

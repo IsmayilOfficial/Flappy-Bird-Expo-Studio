@@ -5,6 +5,7 @@ import {
   GlassesType,
   HatType,
   ParrotSkinId,
+  PetCompanionId,
   getSkinById,
 } from '../types/game';
 
@@ -16,6 +17,7 @@ interface BirdProps {
   skin?: ParrotSkinId;
   hat?: HatType;
   glasses?: GlassesType;
+  pet?: PetCompanionId;
   squash?: number;
   isCrashed?: boolean;
   showHitbox?: boolean;
@@ -30,6 +32,7 @@ export const Bird: React.FC<BirdProps> = ({
   skin = 'scarlet',
   hat = 'none',
   glasses = 'none',
+  pet = 'none',
   squash = 1,
   isCrashed = false,
   showHitbox = false,
@@ -58,6 +61,40 @@ export const Bird: React.FC<BirdProps> = ({
         size={76}
         className="absolute -left-[18px] -top-[11px] drop-shadow-[0_4px_6px_rgba(6,32,20,0.38)]"
       />
+
+      {pet && pet !== 'none' && (
+        <div
+          className="absolute -left-10 top-2 pointer-events-none"
+          style={{
+            transform: 'translate(-30px, 10px)',
+          }}
+        >
+          <svg width="36" height="28" viewBox="0 0 36 28" fill="none" className="drop-shadow-md">
+            {pet === 'parakeet' && (
+              <>
+                <ellipse cx="18" cy="14" rx="10" ry="8" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.2" />
+                <circle cx="23" cy="11" r="2" fill="#FFFFFF" /><circle cx="23.5" cy="11" r="1" fill="#0F172A" />
+                <path d="M26 13L32 12L27 15Z" fill="#FACC15" stroke="#0F172A" strokeWidth="1" />
+              </>
+            )}
+            {pet === 'toucan' && (
+              <>
+                <ellipse cx="18" cy="14" rx="11" ry="8.5" fill="#1E293B" stroke="#0F172A" strokeWidth="1.2" />
+                <circle cx="23" cy="11" r="2" fill="#FDE68A" /><circle cx="23.5" cy="11" r="1" fill="#0F172A" />
+                <path d="M26 12C31 10 35 13 35 15C35 17 31 16 26 15Z" fill="#FB923C" stroke="#0F172A" strokeWidth="1" />
+              </>
+            )}
+            {pet === 'frog' && (
+              <>
+                <ellipse cx="18" cy="15" rx="10" ry="7" fill="#22C55E" stroke="#14532D" strokeWidth="1.2" />
+                <circle cx="14" cy="9" r="3" fill="#4ADE80" stroke="#14532D" strokeWidth="1" /><circle cx="14" cy="9" r="1.2" fill="#0F172A" />
+                <circle cx="22" cy="9" r="3" fill="#4ADE80" stroke="#14532D" strokeWidth="1" /><circle cx="22" cy="9" r="1.2" fill="#0F172A" />
+                <path d="M14 17H22" stroke="#14532D" strokeWidth="1.2" strokeLinecap="round" />
+              </>
+            )}
+          </svg>
+        </div>
+      )}
 
       {showHitbox && (
         <div

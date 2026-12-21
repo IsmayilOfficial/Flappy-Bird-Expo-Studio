@@ -530,6 +530,83 @@ class ArcadeSoundEngine {
     });
   }
 
+  playJunglePercussion() {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+
+    const now = ctx.currentTime;
+    // Bongo & Conga tribal cadence: Low - High - Slap - Low
+    const hits = [
+      { pitch: 135, endPitch: 75, offset: 0, gain: 0.14, isSlap: false },
+      { pitch: 260, endPitch: 160, offset: 0.18, gain: 0.11, isSlap: false },
+      { pitch: 340, endPitch: 220, offset: 0.36, gain: 0.15, isSlap: true },
+      { pitch: 140, endPitch: 70, offset: 0.54, gain: 0.13, isSlap: false },
+    ];
+
+    hits.forEach((hit) => {
+      const t = now + hit.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hit.pitch, t);
+      osc.frequency.exponentialRampToValueAtTime(hit.endPitch, t + 0.09);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(hit.gain, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.13);
+
+      if (hit.isSlap) {
+        this.playNoiseBurst(ctx, out, {
+          startTime: t,
+          duration: 0.04,
+          filterType: 'bandpass',
+          freqStart: 1800,
+          freqEnd: 800,
+          peakGain: 0.08,
+        });
+      }
+    });
+  }
+
+  playInteractiveMarimbaNote(streak: number) {
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, out } = audio;
+
+    const scale = [523, 587, 659, 784, 880, 1046, 1174, 1318];
+    const noteFreq = scale[Math.min(scale.length - 1, Math.max(0, streak))];
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const overtone = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(noteFreq, now);
+
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(noteFreq * 2, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+    osc.connect(gain);
+    overtone.connect(gain);
+    gain.connect(out);
+
+    osc.start(now);
+    overtone.start(now);
+    osc.stop(now + 0.24);
+    overtone.stop(now + 0.24);
+  }
+
   playUnlock() {
     const audio = this.ensureContext();
     if (!audio) return;

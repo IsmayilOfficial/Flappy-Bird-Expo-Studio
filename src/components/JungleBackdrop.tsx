@@ -537,6 +537,13 @@ export const JungleBackdrop: React.FC<JungleBackdropProps> = ({
           />
         </div>
       )}
+
+      {/* Atmospheric Wind Gust Streams */}
+      <div className="pointer-events-none absolute inset-0 z-12 overflow-hidden" aria-hidden="true">
+        <div className="animate-wind-gust absolute top-[28%] left-0 h-0.5 w-48 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+        <div className="animate-wind-gust absolute top-[52%] left-0 h-0.5 w-64 bg-gradient-to-r from-transparent via-white/30 to-transparent [animation-delay:1.4s]" />
+        <div className="animate-wind-gust absolute top-[72%] left-0 h-0.5 w-56 bg-gradient-to-r from-transparent via-white/35 to-transparent [animation-delay:2.2s]" />
+      </div>
     </>
   );
 };

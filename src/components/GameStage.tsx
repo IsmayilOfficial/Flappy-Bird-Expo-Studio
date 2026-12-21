@@ -21,10 +21,12 @@ import {
   HAT_CONFIGS,
   MEDAL_TIERS,
   PARROT_SKINS,
+  PET_CONFIGS,
   ChallengeModifier,
   GlassesType,
   HatType,
   ParrotSkinId,
+  PetCompanionId,
   PhysicsConfig,
   SavedProgress,
   WeatherType,
@@ -33,6 +35,7 @@ import {
   getSkinById,
   isGlassesUnlocked,
   isHatUnlocked,
+  isPetUnlocked,
   isSkinUnlocked,
 } from '../types/game';
 import { soundEngine } from '../utils/sound';
@@ -50,6 +53,10 @@ interface PipePair {
   id: number;
   x: number;
   gapTop: number;
+  baseGapTop?: number;
+  moving?: boolean;
+  movePhase?: number;
+  moveSpeed?: number;
   scored: boolean;
 }
 
@@ -101,6 +108,7 @@ interface GameStageProps {
   onSelectSkin: (skinId: ParrotSkinId) => void;
   onSelectHat: (hat: HatType) => void;
   onSelectGlasses: (glasses: GlassesType) => void;
+  onSelectPet: (pet: PetCompanionId) => void;
   onRunFinished: (
     score: number,
     fruitsCollected: number,
@@ -153,10 +161,15 @@ function createInitialWorld(
     const px = startX + idx * PIPE_SPACING;
     const gapTop = randomGapTop(playableHeight, pipeGap, prevGapTop);
     prevGapTop = gapTop;
+    const isMoving = idx > 0 && Math.random() < 0.4;
     pipes.push({
       id: idx + 1,
       x: px,
       gapTop,
+      baseGapTop: gapTop,
+      moving: isMoving,
+      movePhase: Math.random() * Math.PI * 2,
+      moveSpeed: 0.03 + Math.random() * 0.02,
       scored: false,
     });
 
@@ -180,6 +193,7 @@ export const GameStage: React.FC<GameStageProps> = ({
   onSelectSkin,
   onSelectHat,
   onSelectGlasses,
+  onSelectPet,
   onRunFinished,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -189,7 +203,16 @@ export const GameStage: React.FC<GameStageProps> = ({
   }));
 
   const [activeModifier, setActiveModifier] = useState<ChallengeModifier>('standard');
-  const [skinsTab, setSkinsTab] = useState<'skins' | 'hats' | 'glasses'>('skins');
+  const [skinsTab, setSkinsTab] = useState<'skins' | 'hats' | 'glasses' | 'pets'>('skins');
+  const [copiedCard, setCopiedCard] = useState(false);
+
+  const handleShareCard = () => {
+    const text = `🦜 Flappy Papugai Run Scorecard 🦜\nScore: ${score} | Fruit: ${runFruits} | Best: ${progress.bestScore} | Medal: ${medal?.label || 'None'}\nCan you beat my tropical canopy run?`;
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedCard(true);
+      setTimeout(() => setCopiedCard(false), 2000);
+    }).catch(() => {});
+  };
 
   const effectivePhysics = React.useMemo(() => {
     let cfg = { ...physics };
@@ -581,7 +604,7 @@ export const GameStage: React.FC<GameStageProps> = ({
     });
   }, []);
 
-  // Background marimba melody loop
+  // Background marimba melody & dynamic jungle percussion loop
   useEffect(() => {
     if (gameState !== 'PLAYING' || muted) return;
     const interval = window.setInterval(() => {
@@ -589,7 +612,15 @@ export const GameStage: React.FC<GameStageProps> = ({
         soundEngine.playMarimbaLoop();
       }
     }, 7800);
-    return () => window.clearInterval(interval);
+    const percInterval = window.setInterval(() => {
+      if (gameStateRef.current === 'PLAYING') {
+        soundEngine.playJunglePercussion();
+      }
+    }, 11600);
+    return () => {
+      window.clearInterval(interval);
+      window.clearInterval(percInterval);
+    };
   }, [gameState, muted]);
 
   // Keyboard shortcuts
@@ -709,6 +740,12 @@ export const GameStage: React.FC<GameStageProps> = ({
           const pipe = nextPipes[i];
           pipe.x -= cfg.pipeSpeed * dt;
 
+          if (pipe.moving && pipe.baseGapTop !== undefined) {
+            pipe.movePhase = (pipe.movePhase || 0) + (pipe.moveSpeed || 0.035) * dt;
+            const amp = Math.min(34, Math.round(h * 0.07));
+            pipe.gapTop = Math.max(46, Math.min(h - gap - 46, pipe.baseGapTop + Math.sin(pipe.movePhase) * amp));
+          }
+
           if (!pipe.scored && pipe.x + cfg.pipeWidth < bX) {
             pipe.scored = true;
             scoreRef.current += 1;
@@ -751,6 +788,12 @@ export const GameStage: React.FC<GameStageProps> = ({
             const rightmostX = Math.max(w, rightmostPipe.x);
             pipe.x = rightmostX + PIPE_SPACING;
             pipe.gapTop = randomGapTop(h, gap, rightmostPipe.gapTop);
+            pipe.baseGapTop = pipe.gapTop;
+            pipe.moving =
+              (scoreRef.current >= 6 || activeModifier === 'turbo' || activeModifier === 'stormy') &&
+              Math.random() < 0.55;
+            pipe.movePhase = Math.random() * Math.PI * 2;
+            pipe.moveSpeed = 0.035 + Math.random() * 0.025;
             pipe.scored = false;
 
             if (Math.random() < 0.74) {
@@ -792,6 +835,7 @@ export const GameStage: React.FC<GameStageProps> = ({
               setRunFruits(runFruitsRef.current);
               setFruitStreak(fruitStreakRef.current);
               soundEngine.playFruit(fCfg.bonus, multiplier);
+              soundEngine.playInteractiveMarimbaNote(fruitStreakRef.current);
               spawnFruitSparkles(fruit.x, fruit.y, fruit.kind);
 
               const nextMood = getAtmospherePhase(scoreRef.current).mood;
@@ -1083,6 +1127,7 @@ export const GameStage: React.FC<GameStageProps> = ({
         skin={progress.selectedSkin}
         hat={progress.equippedHat}
         glasses={progress.equippedGlasses}
+        pet={progress.equippedPet}
         squash={renderState.squash}
         isCrashed={gameState === 'GAME_OVER'}
       />
@@ -1338,6 +1383,14 @@ export const GameStage: React.FC<GameStageProps> = ({
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
+                onClick={handleShareCard}
+                className="w-full rounded-xl border border-emerald-700/60 bg-emerald-900/90 px-4 py-2.5 text-xs font-bold text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
+              >
+                {copiedCard ? 'Scorecard Copied to Clipboard!' : 'Share Run Scorecard'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   resetWorld('PLAYING');
                   velocityRef.current = -physicsRef.current.jumpVelocity;
@@ -1401,8 +1454,8 @@ export const GameStage: React.FC<GameStageProps> = ({
             </div>
 
             {/* Tab Navigation */}
-            <div className="mt-3.5 grid grid-cols-3 gap-1 rounded-xl bg-emerald-900/80 p-1">
-              {(['skins', 'hats', 'glasses'] as const).map((tab) => (
+            <div className="mt-3.5 grid grid-cols-4 gap-1 rounded-xl bg-emerald-900/80 p-1">
+              {(['skins', 'hats', 'glasses', 'pets'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -1597,6 +1650,87 @@ export const GameStage: React.FC<GameStageProps> = ({
                               : unlocked
                               ? 'Tap to equip'
                               : glasses.unlockHint}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+
+              {skinsTab === 'pets' &&
+                PET_CONFIGS.map((pet) => {
+                  const unlocked = isPetUnlocked(
+                    pet,
+                    progress.bestScore,
+                    progress.totalFruits
+                  );
+                  const selected = progress.equippedPet === pet.id;
+
+                  return (
+                    <button
+                      key={pet.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => {
+                        if (unlocked) {
+                          onSelectPet(pet.id);
+                          soundEngine.playFruit(1);
+                        }
+                      }}
+                      className={`relative flex flex-col items-center rounded-xl border p-3.5 text-center transition-all duration-150 ${
+                        selected
+                          ? 'border-amber-400 bg-emerald-800/85 ring-2 ring-amber-400/25'
+                          : unlocked
+                          ? 'border-emerald-700/70 bg-emerald-900/55 hover:border-emerald-500 hover:bg-emerald-900/80'
+                          : 'border-emerald-800/60 bg-emerald-950/80 opacity-75 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex h-12 items-center justify-center">
+                        {pet.id === 'none' ? (
+                          <div className="text-xs text-emerald-300/80">No Pet</div>
+                        ) : (
+                          <svg width="40" height="30" viewBox="0 0 36 28" fill="none" className="drop-shadow-sm">
+                            {pet.id === 'parakeet' && (
+                              <>
+                                <ellipse cx="18" cy="14" rx="10" ry="8" fill="#38BDF8" stroke="#0F172A" strokeWidth="1.2" />
+                                <circle cx="23" cy="11" r="2" fill="#FFFFFF" /><circle cx="23.5" cy="11" r="1" fill="#0F172A" />
+                                <path d="M26 13L32 12L27 15Z" fill="#FACC15" stroke="#0F172A" strokeWidth="1" />
+                              </>
+                            )}
+                            {pet.id === 'toucan' && (
+                              <>
+                                <ellipse cx="18" cy="14" rx="11" ry="8.5" fill="#1E293B" stroke="#0F172A" strokeWidth="1.2" />
+                                <circle cx="23" cy="11" r="2" fill="#FDE68A" /><circle cx="23.5" cy="11" r="1" fill="#0F172A" />
+                                <path d="M26 12C31 10 35 13 35 15C35 17 31 16 26 15Z" fill="#FB923C" stroke="#0F172A" strokeWidth="1" />
+                              </>
+                            )}
+                            {pet.id === 'frog' && (
+                              <>
+                                <ellipse cx="18" cy="15" rx="10" ry="7" fill="#22C55E" stroke="#14532D" strokeWidth="1.2" />
+                                <circle cx="14" cy="9" r="3" fill="#4ADE80" stroke="#14532D" strokeWidth="1" /><circle cx="14" cy="9" r="1.2" fill="#0F172A" />
+                                <circle cx="22" cy="9" r="3" fill="#4ADE80" stroke="#14532D" strokeWidth="1" /><circle cx="22" cy="9" r="1.2" fill="#0F172A" />
+                                <path d="M14 17H22" stroke="#14532D" strokeWidth="1.2" strokeLinecap="round" />
+                              </>
+                            )}
+                          </svg>
+                        )}
+                      </div>
+                      <div className="mt-1.5">
+                        <div className="text-xs font-bold text-white">
+                          {pet.name}
+                        </div>
+                        <div
+                          className={`mt-0.5 flex items-center justify-center gap-1 text-[11px] ${
+                            selected ? 'font-semibold text-amber-300' : 'text-emerald-300/85'
+                          }`}
+                        >
+                          {!unlocked && <Lock size={10} />}
+                          <span>
+                            {selected
+                              ? 'Equipped'
+                              : unlocked
+                              ? 'Tap to equip'
+                              : pet.unlockHint}
                           </span>
                         </div>
                       </div>
