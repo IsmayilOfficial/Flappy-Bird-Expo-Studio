@@ -115,8 +115,52 @@
   }
 }
 
+@keyframes firefly-float {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: translate3d(0, 0, 0) scale(0.85);
+  }
+  35% {
+    opacity: 0.95;
+    transform: translate3d(14px, -18px, 0) scale(1.15);
+  }
+  70% {
+    opacity: 0.55;
+    transform: translate3d(-10px, -28px, 0) scale(0.95);
+  }
+}
+
+@keyframes butterfly-glide {
+  0% {
+    transform: translate3d(-60px, 0, 0);
+  }
+  25% {
+    transform: translate3d(26vw, -22px, 0);
+  }
+  50% {
+    transform: translate3d(55vw, 12px, 0);
+  }
+  75% {
+    transform: translate3d(82vw, -16px, 0);
+  }
+  100% {
+    transform: translate3d(calc(100vw + 60px), 4px, 0);
+  }
+}
+
+@keyframes butterfly-wing {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.32);
+  }
+}
+
 .animate-ground-scroll {
-  animation: ground-scroll 0.42s linear infinite;
+  animation: ground-scroll 0.355s linear infinite;
 }
 
 .animate-cloud-drift {
@@ -147,6 +191,78 @@
   animation: shake-micro 140ms ease-out both;
 }
 
+.animate-firefly {
+  animation: firefly-float 5.4s ease-in-out infinite;
+}
+
+.animate-butterfly-glide {
+  animation: butterfly-glide 19s linear infinite;
+}
+
+@keyframes modal-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes star-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes score-pop {
+  0% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fruit-glint {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7) rotate(0deg);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.15) rotate(25deg);
+  }
+}
+
+.animate-butterfly-wing {
+  animation: butterfly-wing 0.28s ease-in-out infinite;
+}
+
+.animate-modal-in {
+  animation: modal-in 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-star-twinkle {
+  animation: star-twinkle 3.4s ease-in-out infinite;
+}
+
+.animate-score-pop {
+  animation: score-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fruit-glint {
+  animation: fruit-glint 2.1s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ground-scroll,
   .animate-cloud-drift,
@@ -154,7 +270,14 @@
   .animate-canopy-mid,
   .animate-fruit-bob,
   .animate-shake-impact,
-  .animate-shake-micro {
+  .animate-shake-micro,
+  .animate-firefly,
+  .animate-butterfly-glide,
+  .animate-butterfly-wing,
+  .animate-modal-in,
+  .animate-star-twinkle,
+  .animate-score-pop,
+  .animate-fruit-glint {
     animation: none;
   }
 }

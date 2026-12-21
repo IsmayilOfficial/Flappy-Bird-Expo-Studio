@@ -27,7 +27,7 @@ export default function App() {
   }, []);
 
   const handleRunFinished = useCallback(
-    (score: number, fruitsCollected: number) => {
+    (score: number, fruitsCollected: number, runBestStreak: number) => {
       const prevBest = progress.bestScore;
       const prevFruits = progress.totalFruits;
       const nextBest = Math.max(prevBest, score);
@@ -56,6 +56,7 @@ export default function App() {
             fruits: fruitsCollected,
             skin: prev.selectedSkin,
             timestamp: Date.now(),
+            bestStreak: runBestStreak,
           },
         ]
           .sort((a, b) => b.score - a.score || b.fruits - a.fruits)
@@ -65,6 +66,7 @@ export default function App() {
           ...prev,
           bestScore: Math.max(prev.bestScore, score),
           totalFruits: prev.totalFruits + fruitsCollected,
+          bestStreak: Math.max(prev.bestStreak, runBestStreak),
           unlockedMedals: Array.from(mergedMedals),
           highScores: nextScores,
         };
@@ -73,6 +75,7 @@ export default function App() {
       return {
         score,
         fruits: fruitsCollected,
+        bestStreak: runBestStreak,
         isNewBest,
         newlyUnlockedSkins,
       };

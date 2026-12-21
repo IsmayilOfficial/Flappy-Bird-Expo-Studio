@@ -21,9 +21,9 @@ export const FruitItem: React.FC<FruitItemProps> = ({ x, y, kind }) => {
       aria-hidden="true"
     >
       <div className="animate-fruit-bob relative flex h-full w-full items-center justify-center">
-        {/* Soft sunlit halo so fruit pops cleanly against foliage */}
+        {/* Luminous tropical aura so fruit pops cleanly across day, sunset, and night */}
         <div
-          className="absolute inset-0.5 rounded-full opacity-45 blur-[4px]"
+          className="absolute -inset-1 rounded-full opacity-55 blur-[6px]"
           style={{
             backgroundColor:
               kind === 'pineapple'
@@ -33,16 +33,33 @@ export const FruitItem: React.FC<FruitItemProps> = ({ x, y, kind }) => {
                 : '#FDE68A',
           }}
         />
-        <FruitSvg kind={kind} size={32} />
+        <FruitSvg
+          kind={kind}
+          size={33}
+          className="drop-shadow-[0_3px_4px_rgba(12,32,18,0.42)]"
+        />
+        {/* Tiny orbiting sparkle glint */}
+        <svg
+          width="10"
+          height="10"
+          viewBox="0 0 12 12"
+          className="animate-fruit-glint absolute -top-0.5 -right-0.5"
+        >
+          <path
+            d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z"
+            fill={kind === 'berry' ? '#FFE4E6' : '#FEF9C3'}
+          />
+        </svg>
       </div>
     </div>
   );
 };
 
-export const FruitSvg: React.FC<{ kind: FruitKind; size?: number }> = ({
-  kind,
-  size = 24,
-}) => {
+export const FruitSvg: React.FC<{
+  kind: FruitKind;
+  size?: number;
+  className?: string;
+}> = ({ kind, size = 24, className = '' }) => {
   if (kind === 'mango') {
     return (
       <svg
@@ -50,7 +67,7 @@ export const FruitSvg: React.FC<{ kind: FruitKind; size?: number }> = ({
         height={size}
         viewBox="0 0 32 32"
         fill="none"
-        className="relative"
+        className={`relative ${className}`}
       >
         {/* Leaf */}
         <path

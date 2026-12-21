@@ -30,7 +30,12 @@ import {
 import { soundEngine } from '../utils/sound';
 import { Bird, ParrotSvg } from './Bird';
 import { FRUIT_SIZE, FruitItem, FruitSvg } from './FruitItem';
-import { JungleBackdrop, JungleGround } from './JungleBackdrop';
+import {
+  AtmosphereMood,
+  JungleBackdrop,
+  JungleGround,
+  getAtmospherePhase,
+} from './JungleBackdrop';
 import { Obstacles } from './Obstacles';
 
 interface PipePair {
@@ -46,6 +51,7 @@ interface CollectibleFruit {
   y: number;
   kind: FruitKind;
   collected: boolean;
+  missed?: boolean;
 }
 
 interface Particle {
@@ -60,7 +66,7 @@ interface Particle {
   maxLife: number;
   color: string;
   size: number;
-  shape: 'feather' | 'spark';
+  shape: 'feather' | 'spark' | 'leaf';
 }
 
 interface ScorePopup {
@@ -74,6 +80,7 @@ interface ScorePopup {
 interface RunResult {
   score: number;
   fruits: number;
+  bestStreak: number;
   isNewBest: boolean;
   newlyUnlockedSkins: ParrotSkinId[];
 }
@@ -84,15 +91,31 @@ interface GameStageProps {
   physics: PhysicsConfig;
   progress: SavedProgress;
   onSelectSkin: (skinId: ParrotSkinId) => void;
-  onRunFinished: (score: number, fruitsCollected: number) => RunResult;
+  onRunFinished: (
+    score: number,
+    fruitsCollected: number,
+    bestStreak: number
+  ) => RunResult;
 }
 
 const PIPE_SPACING = 264;
 
-function randomGapTop(playableHeight: number, pipeGap: number): number {
+function randomGapTop(
+  playableHeight: number,
+  pipeGap: number,
+  prevGapTop?: number
+): number {
   const margin = Math.min(76, Math.max(46, Math.round(playableHeight * 0.13)));
   const minTop = margin;
   const maxTop = Math.max(minTop + 26, playableHeight - pipeGap - margin);
+
+  if (prevGapTop !== undefined) {
+    const maxStep = Math.max(96, Math.round(playableHeight * 0.42));
+    const low = Math.max(minTop, prevGapTop - maxStep);
+    const high = Math.min(maxTop, prevGapTop + maxStep);
+    return Math.round(low + Math.random() * (high - low));
+  }
+
   return Math.round(minTop + Math.random() * (maxTop - minTop));
 }
 
@@ -114,10 +137,12 @@ function createInitialWorld(
 
   const pipes: PipePair[] = [];
   const fruits: CollectibleFruit[] = [];
+  let prevGapTop: number | undefined;
 
   for (let idx = 0; idx < count; idx++) {
     const px = startX + idx * PIPE_SPACING;
-    const gapTop = randomGapTop(playableHeight, pipeGap);
+    const gapTop = randomGapTop(playableHeight, pipeGap, prevGapTop);
+    prevGapTop = gapTop;
     pipes.push({
       id: idx + 1,
       x: px,
@@ -164,8 +189,10 @@ export const GameStage: React.FC<GameStageProps> = ({
   const [activeModal, setActiveModal] = useState<OverlayModal>('none');
   const [score, setScore] = useState(0);
   const [runFruits, setRunFruits] = useState(0);
+  const [fruitStreak, setFruitStreak] = useState(0);
   const [muted, setMuted] = useState(false);
   const [impactFlash, setImpactFlash] = useState(false);
+  const [showGameOverCard, setShowGameOverCard] = useState(false);
   const [shakeClass, setShakeClass] = useState<'' | 'animate-shake-impact' | 'animate-shake-micro'>('');
   const [lastRunResult, setLastRunResult] = useState<RunResult | null>(null);
   const [popups, setPopups] = useState<ScorePopup[]>([]);
@@ -213,6 +240,7 @@ export const GameStage: React.FC<GameStageProps> = ({
 
   const birdYRef = useRef(playableHeight / 2 - BIRD_HEIGHT / 2);
   const velocityRef = useRef(0);
+  const rotationRef = useRef(0);
   const squashRef = useRef(1);
   const pipesRef = useRef<PipePair[]>(renderState.pipes);
   const fruitsRef = useRef<CollectibleFruit[]>(renderState.fruits);
@@ -222,8 +250,16 @@ export const GameStage: React.FC<GameStageProps> = ({
   const popupIdRef = useRef(1);
   const scoreRef = useRef(0);
   const runFruitsRef = useRef(0);
+  const fruitStreakRef = useRef(0);
+  const maxRunStreakRef = useRef(0);
   const gameOverAtRef = useRef<number>(0);
+  const gameOverCardTimerRef = useRef<number | null>(null);
   const crashedRef = useRef(false);
+  const crashSpinRef = useRef(0);
+  const crashGroundHitRef = useRef(false);
+  const crashBouncedRef = useRef(false);
+  const lastMoodRef = useRef<AtmosphereMood>('morning');
+  const lastAmbientCallAtRef = useRef<number>(0);
   const flapAnimTimerRef = useRef<number | null>(null);
   const wingUpRef = useRef(false);
 
@@ -314,6 +350,26 @@ export const GameStage: React.FC<GameStageProps> = ({
     }
   }, []);
 
+  const spawnLeafRustle = useCallback((x: number, y: number) => {
+    const leafColors = ['#22C55E', '#4ADE80', '#84CC16'];
+    for (let i = 0; i < 4; i++) {
+      particlesRef.current.push({
+        id: particleIdRef.current++,
+        x,
+        y,
+        vx: -1.4 - Math.random() * 1.8,
+        vy: -0.6 + Math.random() * 1.6,
+        rot: Math.random() * 360,
+        vRot: (Math.random() - 0.5) * 12,
+        life: 0,
+        maxLife: 26 + Math.random() * 10,
+        color: leafColors[i % leafColors.length],
+        size: 8 + Math.random() * 4,
+        shape: 'leaf',
+      });
+    }
+  }, []);
+
   const triggerWingFlap = useCallback(() => {
     wingUpRef.current = true;
     squashRef.current = 1.16;
@@ -326,34 +382,51 @@ export const GameStage: React.FC<GameStageProps> = ({
   }, []);
 
   const resetWorld = useCallback(
-    (nextState: GameState) => {
+    (nextState: GameState, preserveBirdPose = false) => {
       const { stageWidth: w, playableHeight: h, effectiveGap: gap } = dimsRef.current;
-      const startY = h / 2 - BIRD_HEIGHT / 2;
+      const startY = preserveBirdPose
+        ? birdYRef.current
+        : h / 2 - BIRD_HEIGHT / 2;
+      const startRot = preserveBirdPose ? rotationRef.current : 0;
       const initial = createInitialWorld(w, h, gap, physicsRef.current.pipeWidth);
 
       birdYRef.current = startY;
       velocityRef.current = 0;
+      rotationRef.current = startRot;
       squashRef.current = 1;
       pipesRef.current = initial.pipes;
       fruitsRef.current = initial.fruits;
       particlesRef.current = [];
       crashedRef.current = false;
+      crashSpinRef.current = 0;
+      crashGroundHitRef.current = false;
+      crashBouncedRef.current = false;
+      lastMoodRef.current = 'morning';
+      lastAmbientCallAtRef.current = performance.now();
+      if (gameOverCardTimerRef.current) {
+        window.clearTimeout(gameOverCardTimerRef.current);
+        gameOverCardTimerRef.current = null;
+      }
       scoreRef.current = 0;
       runFruitsRef.current = 0;
+      fruitStreakRef.current = 0;
+      maxRunStreakRef.current = 0;
       newBestShownRef.current = false;
       bestAtRunStartRef.current = progress.bestScore;
 
       setScore(0);
       setRunFruits(0);
+      setFruitStreak(0);
       setPopups([]);
       setImpactFlash(false);
+      setShowGameOverCard(false);
       setLastRunResult(null);
       setGameState(nextState);
       gameStateRef.current = nextState;
 
       setRenderState({
         birdY: startY,
-        rotation: 0,
+        rotation: startRot,
         wingUp: false,
         squash: 1,
         pipes: initial.pipes,
@@ -376,14 +449,23 @@ export const GameStage: React.FC<GameStageProps> = ({
     crashedRef.current = true;
     gameStateRef.current = 'GAME_OVER';
     setGameState('GAME_OVER');
+    setShowGameOverCard(false);
     gameOverAtRef.current = performance.now();
+
+    const hitFloorDirectly =
+      birdYRef.current + BIRD_HEIGHT >= dimsRef.current.playableHeight - 4;
+    velocityRef.current = hitFloorDirectly ? -2.4 : -5.1;
+    crashSpinRef.current = hitFloorDirectly ? 7.5 : 11.5;
+    crashGroundHitRef.current = hitFloorDirectly;
+    crashBouncedRef.current = false;
+
     setImpactFlash(true);
     triggerShake('impact');
     soundEngine.playHit();
     spawnFeathers(
       dimsRef.current.birdLeft + BIRD_WIDTH / 2,
       birdYRef.current + BIRD_HEIGHT / 2,
-      16,
+      18,
       true
     );
 
@@ -391,13 +473,26 @@ export const GameStage: React.FC<GameStageProps> = ({
       setImpactFlash(false);
     }, 170);
 
-    const result = onRunFinished(scoreRef.current, runFruitsRef.current);
+    if (gameOverCardTimerRef.current) {
+      window.clearTimeout(gameOverCardTimerRef.current);
+    }
+    gameOverCardTimerRef.current = window.setTimeout(() => {
+      if (gameStateRef.current === 'GAME_OVER') {
+        setShowGameOverCard(true);
+      }
+    }, 340);
+
+    const result = onRunFinished(
+      scoreRef.current,
+      runFruitsRef.current,
+      maxRunStreakRef.current
+    );
     setLastRunResult(result);
 
     if (result.newlyUnlockedSkins.length > 0 || (result.isNewBest && scoreRef.current >= 5)) {
       window.setTimeout(() => {
         soundEngine.playUnlock();
-      }, 240);
+      }, 360);
     }
   }, [onRunFinished, spawnFeathers, triggerShake]);
 
@@ -410,7 +505,7 @@ export const GameStage: React.FC<GameStageProps> = ({
     }
 
     if (current === 'GAME_OVER') {
-      if (performance.now() - gameOverAtRef.current < 420) {
+      if (performance.now() - gameOverAtRef.current < 460) {
         return;
       }
       resetWorld('PLAYING');
@@ -422,7 +517,12 @@ export const GameStage: React.FC<GameStageProps> = ({
     }
 
     if (current === 'TITLE_MENU') {
-      resetWorld('PLAYING');
+      resetWorld('PLAYING', true);
+      window.setTimeout(() => {
+        if (gameStateRef.current === 'PLAYING') {
+          soundEngine.playTropicalBirdCall('morning');
+        }
+      }, 130);
     }
 
     velocityRef.current = -physicsRef.current.jumpVelocity;
@@ -469,6 +569,15 @@ export const GameStage: React.FC<GameStageProps> = ({
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         flap();
+      } else if (e.key === 'r' || e.key === 'R') {
+        if (gameStateRef.current === 'GAME_OVER' || gameStateRef.current === 'PLAYING') {
+          e.preventDefault();
+          resetWorld('PLAYING');
+          velocityRef.current = -physicsRef.current.jumpVelocity;
+          triggerWingFlap();
+          spawnFeathers(dimsRef.current.birdLeft + 10, birdYRef.current + 18, 3, false);
+          soundEngine.playFlap();
+        }
       } else if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
         if (gameStateRef.current === 'PLAYING' || gameStateRef.current === 'PAUSED') {
           e.preventDefault();
@@ -479,7 +588,7 @@ export const GameStage: React.FC<GameStageProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [flap, togglePause, toggleMute]);
+  }, [flap, resetWorld, spawnFeathers, togglePause, toggleMute, triggerWingFlap]);
 
   // Main 60fps-normalized loop with particles & post-crash tumble
   useEffect(() => {
@@ -507,10 +616,10 @@ export const GameStage: React.FC<GameStageProps> = ({
           if (pt.life < pt.maxLife) {
             pt.x += pt.vx * dt;
             pt.y += pt.vy * dt;
-            if (pt.shape === 'feather') {
-              pt.vy += 0.14 * dt;
+            if (pt.shape === 'feather' || pt.shape === 'leaf') {
+              pt.vy += (pt.shape === 'leaf' ? 0.08 : 0.14) * dt;
               pt.vx *= 0.985;
-              pt.x += Math.sin(pt.life * 0.25) * 0.4;
+              pt.x += Math.sin(pt.life * 0.25) * 0.45;
             } else {
               pt.vx *= 0.94;
               pt.vy *= 0.94;
@@ -524,10 +633,12 @@ export const GameStage: React.FC<GameStageProps> = ({
 
       if (current === 'TITLE_MENU') {
         const hoverY = h / 2 - BIRD_HEIGHT / 2 + Math.sin(now * 0.0048) * 11;
+        const hoverRot = Math.sin(now * 0.0048) * 5.5;
         birdYRef.current = hoverY;
+        rotationRef.current = hoverRot;
         setRenderState({
           birdY: hoverY,
-          rotation: Math.sin(now * 0.0048) * 5.5,
+          rotation: hoverRot,
           wingUp: Math.floor(now / 185) % 2 === 0,
           squash: 1,
           pipes: pipesRef.current,
@@ -561,6 +672,24 @@ export const GameStage: React.FC<GameStageProps> = ({
             setScore(scoreRef.current);
             soundEngine.playScore();
 
+            const nextMood = getAtmospherePhase(scoreRef.current).mood;
+            if (nextMood !== lastMoodRef.current) {
+              lastMoodRef.current = nextMood;
+              lastAmbientCallAtRef.current = now;
+              window.setTimeout(() => {
+                if (gameStateRef.current === 'PLAYING') {
+                  soundEngine.playTropicalBirdCall(nextMood);
+                }
+              }, 140);
+            }
+
+            // Subtle bamboo leaf rustle when grazing close to a cap
+            if (birdYRef.current - pipe.gapTop < 26) {
+              spawnLeafRustle(bX + 12, pipe.gapTop + 6);
+            } else if (pipe.gapTop + gap - (birdYRef.current + BIRD_HEIGHT) < 26) {
+              spawnLeafRustle(bX + 12, pipe.gapTop + gap - 6);
+            }
+
             if (
               bestAtRunStartRef.current > 0 &&
               scoreRef.current > bestAtRunStartRef.current &&
@@ -571,10 +700,14 @@ export const GameStage: React.FC<GameStageProps> = ({
             }
           }
 
-          if (pipe.x + cfg.pipeWidth < -24) {
-            const rightmost = Math.max(w, ...nextPipes.map((p) => p.x));
-            pipe.x = rightmost + PIPE_SPACING;
-            pipe.gapTop = randomGapTop(h, gap);
+          if (pipe.x + cfg.pipeWidth < -44) {
+            let rightmostPipe = nextPipes[0];
+            for (const p of nextPipes) {
+              if (p.x > rightmostPipe.x) rightmostPipe = p;
+            }
+            const rightmostX = Math.max(w, rightmostPipe.x);
+            pipe.x = rightmostX + PIPE_SPACING;
+            pipe.gapTop = randomGapTop(h, gap, rightmostPipe.gapTop);
             pipe.scored = false;
 
             if (Math.random() < 0.74) {
@@ -589,7 +722,7 @@ export const GameStage: React.FC<GameStageProps> = ({
           }
         }
 
-        // Scroll & collect fruits
+        // Scroll & collect fruits with streak combo multipliers
         const bCenterX = bX + BIRD_WIDTH / 2;
         const bCenterY = birdYRef.current + BIRD_HEIGHT / 2;
         const activeFruits: CollectibleFruit[] = [];
@@ -602,24 +735,45 @@ export const GameStage: React.FC<GameStageProps> = ({
             const dist = Math.hypot(dx, dy);
             if (dist < FRUIT_SIZE * 0.92 + 12) {
               fruit.collected = true;
+              fruitStreakRef.current += 1;
+              if (fruitStreakRef.current > maxRunStreakRef.current) {
+                maxRunStreakRef.current = fruitStreakRef.current;
+              }
+              const multiplier = Math.min(4, fruitStreakRef.current);
               const fCfg = FRUIT_CONFIGS[fruit.kind];
-              scoreRef.current += fCfg.bonus;
+              const pointsAwarded = fCfg.bonus * multiplier;
+
+              scoreRef.current += pointsAwarded;
               runFruitsRef.current += 1;
               setScore(scoreRef.current);
               setRunFruits(runFruitsRef.current);
-              soundEngine.playFruit(fCfg.bonus);
+              setFruitStreak(fruitStreakRef.current);
+              soundEngine.playFruit(fCfg.bonus, multiplier);
               spawnFruitSparkles(fruit.x, fruit.y, fruit.kind);
+
+              const nextMood = getAtmospherePhase(scoreRef.current).mood;
+              if (nextMood !== lastMoodRef.current) {
+                lastMoodRef.current = nextMood;
+                lastAmbientCallAtRef.current = now;
+                window.setTimeout(() => {
+                  if (gameStateRef.current === 'PLAYING') {
+                    soundEngine.playTropicalBirdCall(nextMood);
+                  }
+                }, 160);
+              }
               spawnPopup(
                 fruit.x,
                 fruit.y - 12,
-                `+${fCfg.bonus}`,
-                fruit.kind === 'pineapple'
+                multiplier >= 2 ? `+${pointsAwarded} · ${multiplier}x` : `+${pointsAwarded}`,
+                multiplier >= 3
+                  ? '#FEF08A'
+                  : fruit.kind === 'pineapple'
                   ? '#FEF08A'
                   : fruit.kind === 'berry'
                   ? '#FDA4AF'
                   : '#FDE68A'
               );
-              if (fruit.kind === 'pineapple') {
+              if (fruit.kind === 'pineapple' || multiplier >= 3) {
                 triggerShake('micro');
               }
 
@@ -632,6 +786,14 @@ export const GameStage: React.FC<GameStageProps> = ({
                 spawnPopup(bCenterX, birdYRef.current - 28, 'New Best!', '#FEF08A');
               }
               continue;
+            }
+
+            if (!fruit.missed && fruit.x < bX - 36) {
+              fruit.missed = true;
+              if (fruitStreakRef.current > 0) {
+                fruitStreakRef.current = 0;
+                setFruitStreak(0);
+              }
             }
           }
 
@@ -669,11 +831,14 @@ export const GameStage: React.FC<GameStageProps> = ({
           }
         }
 
-        const rotation = Math.max(-28, Math.min(72, velocityRef.current * 5.6));
+        const targetRot = Math.max(-28, Math.min(72, velocityRef.current * 5.6));
+        const pitchRate = velocityRef.current < 0 ? 0.42 : 0.2;
+        rotationRef.current +=
+          (targetRot - rotationRef.current) * Math.min(1, pitchRate * dt);
 
         setRenderState({
           birdY: birdYRef.current,
-          rotation,
+          rotation: rotationRef.current,
           wingUp: wingUpRef.current || velocityRef.current < -1.4,
           squash: squashRef.current,
           pipes: nextPipes,
@@ -681,23 +846,46 @@ export const GameStage: React.FC<GameStageProps> = ({
           particles: particlesRef.current.slice(),
         });
 
+        // Periodic gentle rainforest bird call during long flights
+        if (now - lastAmbientCallAtRef.current > 14500) {
+          lastAmbientCallAtRef.current = now;
+          soundEngine.playTropicalBirdCall(lastMoodRef.current);
+        }
+
         if (collided) {
           endRun();
         }
       } else if (current === 'GAME_OVER') {
-        // Gentle drop to the mossy floor with spinning fall after crash
-        if (birdYRef.current + BIRD_HEIGHT < h) {
-          velocityRef.current = Math.min(13, velocityRef.current + 0.58 * dt);
-          birdYRef.current = Math.min(
-            h - BIRD_HEIGHT,
-            birdYRef.current + velocityRef.current * dt
-          );
+        // Knockback hop + spinning tumble fall onto the mossy jungle turf
+        const onFloor = birdYRef.current + BIRD_HEIGHT >= h;
+        if (!onFloor || velocityRef.current < 0) {
+          velocityRef.current = Math.min(13.5, velocityRef.current + 0.56 * dt);
+          const nextY = birdYRef.current + velocityRef.current * dt;
+          if (nextY >= h - BIRD_HEIGHT) {
+            birdYRef.current = h - BIRD_HEIGHT;
+            if (!crashGroundHitRef.current) {
+              crashGroundHitRef.current = true;
+              soundEngine.playGroundThud();
+              spawnLeafRustle(bX + BIRD_WIDTH / 2, h - 4);
+              spawnFeathers(bX + BIRD_WIDTH / 2, h - 10, 5, false);
+            }
+            if (!crashBouncedRef.current && velocityRef.current > 3.2) {
+              crashBouncedRef.current = true;
+              velocityRef.current = -2.2;
+              crashSpinRef.current = 3.2;
+            } else {
+              velocityRef.current = 0;
+              crashSpinRef.current = 0;
+            }
+          } else {
+            birdYRef.current = nextY;
+          }
         }
 
         setRenderState((prev) => ({
           ...prev,
           birdY: birdYRef.current,
-          rotation: Math.min(88, prev.rotation + 5.5 * dt),
+          rotation: prev.rotation + crashSpinRef.current * dt,
           wingUp: false,
           squash: 1,
           particles: particlesRef.current.slice(),
@@ -713,12 +901,17 @@ export const GameStage: React.FC<GameStageProps> = ({
       if (flapAnimTimerRef.current) {
         window.clearTimeout(flapAnimTimerRef.current);
       }
+      if (gameOverCardTimerRef.current) {
+        window.clearTimeout(gameOverCardTimerRef.current);
+      }
     };
-  }, [endRun, spawnFruitSparkles, spawnPopup, triggerShake]);
+  }, [endRun, spawnFeathers, spawnFruitSparkles, spawnLeafRustle, spawnPopup, triggerShake]);
 
   const medal = getMedalForScore(score);
   const isWorldMoving = gameState === 'TITLE_MENU' || gameState === 'PLAYING';
   const activeSkin = getSkinById(progress.selectedSkin);
+  const cycleScore = gameState === 'TITLE_MENU' ? 0 : score;
+  const atmosphere = getAtmospherePhase(cycleScore);
 
   return (
     <div
@@ -732,20 +925,24 @@ export const GameStage: React.FC<GameStageProps> = ({
       className={`relative h-dvh w-screen select-none overflow-hidden bg-gradient-to-b from-[#29B6F6] via-[#7DD3FC] to-[#D9F99D] cursor-pointer ${shakeClass}`}
       style={{ touchAction: 'manipulation' }}
     >
-      {/* Layered Rainforest Backdrop */}
-      <JungleBackdrop stageWidth={stageWidth} moving={isWorldMoving} />
+      {/* Layered Rainforest Backdrop (Sunlit -> Sunset -> Firefly Night) */}
+      <JungleBackdrop
+        stageWidth={stageWidth}
+        moving={isWorldMoving}
+        score={cycleScore}
+      />
 
       {/* Top In-Game HUD */}
       <div className="pointer-events-none absolute top-4 left-4 right-4 z-30 flex items-center justify-between">
-        <div className="flex items-center gap-3 rounded-xl bg-emerald-950/65 px-3.5 py-2 text-xs font-semibold text-emerald-50 backdrop-blur-xs">
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-950/85 px-3.5 py-2 text-xs font-semibold text-emerald-50 shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-xs">
           <span className="flex items-center gap-1.5">
             <Trophy size={14} className="text-amber-300" />
             <span className="font-mono font-bold tabular-nums text-white">
               {progress.bestScore}
             </span>
           </span>
-          <span aria-hidden="true" className="text-emerald-400/50">·</span>
-          <span className="flex items-center gap-1">
+          <span aria-hidden="true" className="text-emerald-300/60">·</span>
+          <span className="flex items-center gap-1.5">
             <FruitSvg kind="mango" size={16} />
             <span className="font-mono font-bold tabular-nums text-amber-200">
               {gameState === 'PLAYING' || gameState === 'PAUSED'
@@ -761,7 +958,7 @@ export const GameStage: React.FC<GameStageProps> = ({
               type="button"
               onClick={togglePause}
               aria-label={gameState === 'PAUSED' ? 'Resume game' : 'Pause game'}
-              className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-950/75 text-emerald-50 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-950/85 text-emerald-50 shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
             >
               {gameState === 'PAUSED' ? <Play size={18} /> : <Pause size={18} />}
             </button>
@@ -770,7 +967,7 @@ export const GameStage: React.FC<GameStageProps> = ({
             type="button"
             onClick={toggleMute}
             aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-950/75 text-emerald-50 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-950/85 text-emerald-50 shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
@@ -786,6 +983,7 @@ export const GameStage: React.FC<GameStageProps> = ({
           gapTop={pipe.gapTop}
           gap={effectiveGap}
           playableHeight={playableHeight}
+          variant={pipe.id}
         />
       ))}
 
@@ -810,7 +1008,7 @@ export const GameStage: React.FC<GameStageProps> = ({
                 transform: `translate3d(${pt.x}px, ${pt.y}px, 0) rotate(${pt.rot}deg)`,
               }}
             >
-              {pt.shape === 'feather' ? (
+              {pt.shape === 'feather' || pt.shape === 'leaf' ? (
                 <svg viewBox="0 0 18 10" className="h-full w-full">
                   <path
                     d="M1 5C4 1 12 1 17 5C12 9 4 9 1 5Z"
@@ -840,6 +1038,7 @@ export const GameStage: React.FC<GameStageProps> = ({
         wingUp={renderState.wingUp}
         skin={progress.selectedSkin}
         squash={renderState.squash}
+        isCrashed={gameState === 'GAME_OVER'}
       />
 
       {/* Floating Bonus Popups */}
@@ -860,17 +1059,23 @@ export const GameStage: React.FC<GameStageProps> = ({
       </div>
 
       {/* Scrolling Rainforest Floor */}
-      <JungleGround moving={isWorldMoving} />
+      <JungleGround moving={isWorldMoving} nightAlpha={atmosphere.nightAlpha} />
 
-      {/* Live HUD Score */}
+      {/* Live HUD Score + Active Streak */}
       {gameState !== 'TITLE_MENU' && (
-        <div className="pointer-events-none absolute top-14 left-0 right-0 z-20 flex justify-center">
+        <div className="pointer-events-none absolute top-16 left-0 right-0 z-20 flex flex-col items-center">
           <span
-            className="font-display text-6xl font-extrabold text-white tabular-nums drop-shadow-[0_4px_0_rgba(20,83,45,0.9)]"
+            key={score}
+            className="animate-score-pop font-display text-6xl font-extrabold text-white tabular-nums drop-shadow-[0_5px_0_rgba(12,48,30,0.95)]"
             aria-live="polite"
           >
             {score}
           </span>
+          {fruitStreak >= 2 && (
+            <span className="mt-1 font-display text-xs font-extrabold tracking-wide text-amber-200 drop-shadow-[0_2px_0_rgba(15,23,42,0.9)]">
+              {Math.min(4, fruitStreak)}x Fruit Streak
+            </span>
+          )}
         </div>
       )}
 
@@ -881,12 +1086,12 @@ export const GameStage: React.FC<GameStageProps> = ({
 
       {/* Title Menu Overlay */}
       {gameState === 'TITLE_MENU' && activeModal === 'none' && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-between pt-20 pb-28 px-6 text-center">
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-between pt-20 pb-26 px-6 text-center">
           <div>
-            <h1 className="font-display text-5xl font-extrabold tracking-tight text-emerald-950 drop-shadow-[0_2px_0_rgba(255,255,255,0.9)] sm:text-6xl text-balance">
+            <h1 className="font-display text-5xl font-extrabold tracking-tight text-amber-50 [text-shadow:0_4px_0_#14532D,0_8px_22px_rgba(4,32,18,0.45)] sm:text-6xl text-balance">
               Flappy Papugai
             </h1>
-            <p className="mt-2 text-sm font-semibold text-emerald-950/85 drop-shadow-[0_1px_0_rgba(255,255,255,0.6)] sm:text-base">
+            <p className="mt-2.5 text-sm font-bold text-emerald-950/90 drop-shadow-[0_1px_0_rgba(255,255,255,0.72)] sm:text-base">
               Dodge bamboo, grab tropical fruit, unlock parrots
             </p>
           </div>
@@ -895,16 +1100,17 @@ export const GameStage: React.FC<GameStageProps> = ({
             <button
               type="button"
               onClick={() => flap()}
-              className="rounded-xl bg-amber-400 px-10 py-3.5 text-base font-extrabold text-emerald-950 shadow-[0_4px_0_#B45309] transition-transform hover:bg-amber-300 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white whitespace-nowrap"
+              className="flex items-center gap-2 rounded-xl border-t border-amber-200/80 bg-amber-400 px-11 py-3.5 text-base font-extrabold text-emerald-950 shadow-[0_5px_0_#B45309,0_14px_28px_rgba(6,44,28,0.38)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-amber-300 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white whitespace-nowrap"
             >
-              Start Game
+              <Play size={17} className="fill-emerald-950" />
+              <span>Start Game</span>
             </button>
 
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setActiveModal('skins')}
-                className="flex min-h-[42px] items-center gap-2 rounded-xl bg-emerald-950/80 px-4 py-2 text-xs font-bold text-emerald-50 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap"
+                className="flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-950/85 px-4.5 py-2.5 text-xs font-bold text-emerald-50 shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap"
               >
                 <Palette size={15} className="text-amber-300" />
                 <span>Skins</span>
@@ -912,28 +1118,32 @@ export const GameStage: React.FC<GameStageProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveModal('medals')}
-                className="flex min-h-[42px] items-center gap-2 rounded-xl bg-emerald-950/80 px-4 py-2 text-xs font-bold text-emerald-50 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap"
+                className="flex min-h-[44px] items-center gap-2 rounded-xl border border-emerald-400/25 bg-emerald-950/85 px-4.5 py-2.5 text-xs font-bold text-emerald-50 shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-xs transition-colors hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 whitespace-nowrap"
               >
                 <Award size={15} className="text-amber-300" />
                 <span>Medals &amp; Scores</span>
               </button>
             </div>
+
+            <p className="mt-0.5 text-xs font-medium text-emerald-50/90 drop-shadow-[0_1px_2px_rgba(6,78,59,0.9)]">
+              Tap anywhere or press Spacebar to fly
+            </p>
           </div>
         </div>
       )}
 
       {/* Paused Overlay */}
       {gameState === 'PAUSED' && activeModal === 'none' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-emerald-950/60 px-6 backdrop-blur-[2px]">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-emerald-950/65 px-6 backdrop-blur-[2px]">
           <div
             role="dialog"
             aria-label="Game Paused"
-            className="w-full max-w-[280px] rounded-2xl border border-emerald-700/70 bg-emerald-950 p-6 text-center shadow-2xl"
+            className="animate-modal-in w-full max-w-[290px] rounded-2xl border border-emerald-500/25 bg-emerald-950/95 p-6 text-center shadow-[0_24px_60px_rgba(2,24,14,0.75)]"
           >
             <h2 className="font-display text-2xl font-bold text-white">
               Game Paused
             </h2>
-            <p className="mt-1 text-xs text-emerald-200/80">
+            <p className="mt-1.5 text-xs text-emerald-200/85">
               Score <span className="font-mono font-bold tabular-nums text-white">{score}</span>
               <span aria-hidden="true"> · </span>
               Fruit <span className="font-mono font-bold tabular-nums text-amber-300">{runFruits}</span>
@@ -942,14 +1152,14 @@ export const GameStage: React.FC<GameStageProps> = ({
               <button
                 type="button"
                 onClick={togglePause}
-                className="w-full rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-emerald-950 transition-colors hover:bg-amber-300 whitespace-nowrap"
+                className="w-full rounded-xl bg-amber-400 px-4 py-3 text-sm font-extrabold text-emerald-950 shadow-[0_3px_0_#B45309] transition-colors hover:bg-amber-300 whitespace-nowrap"
               >
                 Resume Game
               </button>
               <button
                 type="button"
                 onClick={() => resetWorld('TITLE_MENU')}
-                className="w-full rounded-xl bg-emerald-900 px-4 py-2.5 text-sm font-medium text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
+                className="w-full rounded-xl border border-emerald-700/60 bg-emerald-900/90 px-4 py-2.5 text-sm font-semibold text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
               >
                 Back to Title
               </button>
@@ -958,31 +1168,29 @@ export const GameStage: React.FC<GameStageProps> = ({
         </div>
       )}
 
-      {/* Game Over Scorecard */}
-      {gameState === 'GAME_OVER' && activeModal === 'none' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-emerald-950/60 px-6 backdrop-blur-[2px]">
+      {/* Game Over Scorecard (appears right after crash tumble) */}
+      {gameState === 'GAME_OVER' && showGameOverCard && activeModal === 'none' && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-emerald-950/65 px-6 backdrop-blur-[2px]">
           <div
             role="dialog"
             aria-label="Game Over"
-            className="w-full max-w-[330px] rounded-2xl border border-emerald-700/70 bg-emerald-950 p-6 text-center shadow-2xl"
+            className="animate-modal-in w-full max-w-[336px] rounded-2xl border border-emerald-500/25 bg-emerald-950/95 p-6 text-center shadow-[0_24px_60px_rgba(2,24,14,0.75)]"
           >
-            <div className="flex items-center justify-center gap-2">
-              <h2 className="font-display text-3xl font-extrabold text-white">
-                Game Over
-              </h2>
-            </div>
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-white">
+              Game Over
+            </h2>
 
             {lastRunResult?.isNewBest && score > 0 && (
-              <p className="mt-1 text-xs font-bold text-amber-300">
+              <p className="mt-1 text-xs font-bold tracking-wide text-amber-300">
                 New Personal Best
               </p>
             )}
 
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-emerald-800 bg-emerald-900/55 px-4 py-3.5">
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-emerald-700/60 bg-emerald-900/60 px-4 py-3.5">
               <div className="flex flex-col items-center">
                 {medal ? (
                   <div
-                    className="flex h-12 w-12 items-center justify-center rounded-full border-2 shadow-sm"
+                    className="flex h-12 w-12 items-center justify-center rounded-full border-2 ring-2 ring-inset ring-white/35 shadow-[0_0_18px_rgba(250,204,21,0.34)]"
                     style={{
                       borderColor: medal.ringColor,
                       backgroundColor: medal.fillColor,
@@ -992,27 +1200,38 @@ export const GameStage: React.FC<GameStageProps> = ({
                     <Award size={22} />
                   </div>
                 ) : (
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-emerald-600 text-emerald-500">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-emerald-600/80 text-emerald-400">
                     <Award size={18} />
                   </div>
                 )}
-                <span className="mt-1.5 text-[11px] font-medium text-emerald-200">
+                <span className="mt-1.5 text-[11px] font-semibold text-emerald-100">
                   {medal ? `${medal.label} Medal` : 'No Medal'}
                 </span>
               </div>
 
               <div className="text-right">
-                <div className="text-[11px] text-emerald-300/80">Score</div>
-                <div className="font-mono text-2xl font-bold tabular-nums text-white">
+                <div className="text-[11px] font-medium text-emerald-300/85">Score</div>
+                <div className="font-mono text-3xl font-extrabold leading-tight tabular-nums text-white">
                   {score}
                 </div>
-                <div className="mt-1 flex items-center justify-end gap-2 text-[11px] text-emerald-200/80">
+                <div className="mt-1 flex items-center justify-end gap-2 text-[11px] text-emerald-200/85">
                   <span>
                     Fruit{' '}
                     <span className="font-mono font-semibold tabular-nums text-amber-300">
                       {runFruits}
                     </span>
                   </span>
+                  {lastRunResult && lastRunResult.bestStreak >= 2 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Streak{' '}
+                        <span className="font-mono font-semibold tabular-nums text-amber-300">
+                          {Math.min(4, lastRunResult.bestStreak)}x
+                        </span>
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span>
                     Best{' '}
@@ -1025,8 +1244,8 @@ export const GameStage: React.FC<GameStageProps> = ({
             </div>
 
             {lastRunResult && lastRunResult.newlyUnlockedSkins.length > 0 && (
-              <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-2 text-left">
-                <div className="flex items-center gap-2">
+              <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-400/50 bg-amber-400/15 px-3.5 py-2.5 text-left">
+                <div className="flex items-center gap-2.5">
                   <ParrotSvg
                     paletteId={lastRunResult.newlyUnlockedSkins[0]}
                     size={42}
@@ -1046,7 +1265,7 @@ export const GameStage: React.FC<GameStageProps> = ({
                   onClick={() => {
                     onSelectSkin(lastRunResult.newlyUnlockedSkins[0]);
                   }}
-                  className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-bold text-emerald-950 hover:bg-amber-300 whitespace-nowrap"
+                  className="rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-emerald-950 hover:bg-amber-300 whitespace-nowrap"
                 >
                   Equip
                 </button>
@@ -1069,11 +1288,11 @@ export const GameStage: React.FC<GameStageProps> = ({
                 <span>Play Again</span>
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setActiveModal('skins')}
-                  className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-900 px-3 py-2.5 text-xs font-semibold text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-700/60 bg-emerald-900/90 px-3 py-2 text-xs font-semibold text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
                 >
                   <Palette size={14} className="text-amber-300" />
                   <span>Skins</span>
@@ -1081,7 +1300,7 @@ export const GameStage: React.FC<GameStageProps> = ({
                 <button
                   type="button"
                   onClick={() => resetWorld('TITLE_MENU')}
-                  className="rounded-xl bg-emerald-900 px-3 py-2.5 text-xs font-semibold text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
+                  className="min-h-[42px] rounded-xl border border-emerald-700/60 bg-emerald-900/90 px-3 py-2 text-xs font-semibold text-emerald-100 transition-colors hover:bg-emerald-800 whitespace-nowrap"
                 >
                   Main Menu
                 </button>
@@ -1097,35 +1316,37 @@ export const GameStage: React.FC<GameStageProps> = ({
           <div
             role="dialog"
             aria-label="Parrot Skins"
-            className="w-full max-w-[380px] rounded-2xl border border-emerald-700/70 bg-emerald-950 p-5 shadow-2xl"
+            className="animate-modal-in w-full max-w-[390px] rounded-2xl border border-emerald-500/25 bg-emerald-950/95 p-6 shadow-[0_24px_60px_rgba(2,24,14,0.75)]"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-white">
                   Parrot Skins
                 </h2>
-                <p className="text-xs text-emerald-300/80">
-                  Equipped: {activeSkin.name} · Fruit {progress.totalFruits}
+                <p className="mt-0.5 text-xs text-emerald-300/85">
+                  {activeSkin.name} · {progress.totalFruits} fruit collected
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveModal('none')}
                 aria-label="Close skins"
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-900 text-emerald-100 hover:bg-emerald-800"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-700/60 bg-emerald-900/90 text-emerald-100 transition-colors hover:bg-emerald-800"
               >
-                <X size={16} />
+                <X size={17} />
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto pr-0.5">
-              {PARROT_SKINS.map((skin) => {
+            <div className="mt-4 grid grid-cols-2 gap-3 max-h-[64vh] overflow-y-auto pr-0.5">
+              {PARROT_SKINS.map((skin, idx) => {
                 const unlocked = isSkinUnlocked(
                   skin,
                   progress.bestScore,
                   progress.totalFruits
                 );
                 const selected = progress.selectedSkin === skin.id;
+                const isLastOdd =
+                  idx === PARROT_SKINS.length - 1 && PARROT_SKINS.length % 2 === 1;
 
                 return (
                   <button
@@ -1138,29 +1359,49 @@ export const GameStage: React.FC<GameStageProps> = ({
                         soundEngine.playFruit(1);
                       }
                     }}
-                    className={`relative flex flex-col items-center rounded-xl border p-3 text-center transition-colors ${
+                    className={`relative flex rounded-xl border p-3.5 transition-all duration-150 ${
+                      isLastOdd
+                        ? 'col-span-2 flex-row items-center justify-between px-4 text-left'
+                        : 'flex-col items-center text-center'
+                    } ${
                       selected
-                        ? 'border-amber-400 bg-emerald-800/80'
+                        ? 'border-amber-400 bg-emerald-800/85 ring-2 ring-amber-400/25'
                         : unlocked
-                        ? 'border-emerald-800 bg-emerald-900/50 hover:border-emerald-600'
-                        : 'border-emerald-900 bg-emerald-950/70 opacity-65 cursor-not-allowed'
+                        ? 'border-emerald-700/70 bg-emerald-900/55 hover:border-emerald-500 hover:bg-emerald-900/80'
+                        : 'border-emerald-800/60 bg-emerald-950/80 opacity-75 cursor-not-allowed'
                     }`}
                   >
-                    <div className="flex h-12 items-center justify-center">
+                    <div
+                      className={`flex items-center justify-center ${
+                        isLastOdd ? 'h-12 w-16' : 'h-12'
+                      }`}
+                    >
                       <ParrotSvg
                         paletteId={skin.id}
                         size={56}
                         wingUp={selected}
-                        className={unlocked ? '' : 'grayscale opacity-70'}
+                        className={unlocked ? '' : 'grayscale opacity-75'}
                       />
                     </div>
-                    <span className="mt-1 text-xs font-bold text-white">
-                      {skin.name}
-                    </span>
-                    <span className="mt-0.5 flex items-center gap-1 text-[11px] text-emerald-300/85">
-                      {!unlocked && <Lock size={10} />}
-                      {selected ? 'Equipped' : unlocked ? 'Tap to select' : skin.unlockHint}
-                    </span>
+                    <div className={isLastOdd ? 'flex-1 pl-3' : 'mt-1.5'}>
+                      <div className="text-xs font-bold text-white">
+                        {skin.name}
+                      </div>
+                      <div
+                        className={`mt-0.5 flex items-center gap-1 text-[11px] ${
+                          isLastOdd ? 'justify-start' : 'justify-center'
+                        } ${selected ? 'font-semibold text-amber-300' : 'text-emerald-300/85'}`}
+                      >
+                        {!unlocked && <Lock size={10} />}
+                        <span>
+                          {selected
+                            ? 'Equipped'
+                            : unlocked
+                            ? 'Tap to equip'
+                            : skin.unlockHint}
+                        </span>
+                      </div>
+                    </div>
                   </button>
                 );
               })}
@@ -1175,29 +1416,32 @@ export const GameStage: React.FC<GameStageProps> = ({
           <div
             role="dialog"
             aria-label="Medals and High Scores"
-            className="w-full max-w-[360px] rounded-2xl border border-emerald-700/70 bg-emerald-950 p-5 shadow-2xl"
+            className="animate-modal-in w-full max-w-[376px] rounded-2xl border border-emerald-500/25 bg-emerald-950/95 p-6 shadow-[0_24px_60px_rgba(2,24,14,0.75)]"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-white">
                   Medals &amp; Top Runs
                 </h2>
-                <p className="text-xs text-emerald-300/80">
-                  Best {progress.bestScore} · Total Fruit {progress.totalFruits}
+                <p className="mt-0.5 text-xs text-emerald-300/85">
+                  Best {progress.bestScore} · Fruit {progress.totalFruits}
+                  {progress.bestStreak >= 2
+                    ? ` · Streak ${Math.min(4, progress.bestStreak)}x`
+                    : ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveModal('none')}
                 aria-label="Close medals"
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-900 text-emerald-100 hover:bg-emerald-800"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-700/60 bg-emerald-900/90 text-emerald-100 transition-colors hover:bg-emerald-800"
               >
-                <X size={16} />
+                <X size={17} />
               </button>
             </div>
 
             {/* Medal Cabinet */}
-            <div className="mt-4 grid grid-cols-4 gap-2">
+            <div className="mt-4 grid grid-cols-4 gap-2.5">
               {MEDAL_TIERS.map((tier) => {
                 const earned =
                   progress.unlockedMedals.includes(tier.id) ||
@@ -1207,12 +1451,14 @@ export const GameStage: React.FC<GameStageProps> = ({
                     key={tier.id}
                     className={`flex flex-col items-center rounded-xl border p-2.5 text-center ${
                       earned
-                        ? 'border-emerald-700 bg-emerald-900/60'
-                        : 'border-emerald-900 bg-emerald-950/60 opacity-50'
+                        ? 'border-emerald-600/80 bg-emerald-900/65'
+                        : 'border-emerald-900 bg-emerald-950/70 opacity-55'
                     }`}
                   >
                     <div
-                      className="flex h-9 w-9 items-center justify-center rounded-full border-2"
+                      className={`flex h-9 w-9 items-center justify-center rounded-full border-2 ${
+                        earned ? 'shadow-[0_0_12px_rgba(250,204,21,0.22)]' : ''
+                      }`}
                       style={
                         earned
                           ? {
@@ -1232,7 +1478,7 @@ export const GameStage: React.FC<GameStageProps> = ({
                     <span className="mt-1.5 text-[11px] font-bold text-white">
                       {tier.label}
                     </span>
-                    <span className="font-mono text-[10px] tabular-nums text-emerald-300/80">
+                    <span className="font-mono text-[10px] tabular-nums text-emerald-300/85">
                       {tier.minScore}+
                     </span>
                   </div>
@@ -1242,22 +1488,26 @@ export const GameStage: React.FC<GameStageProps> = ({
 
             {/* Top 5 Runs */}
             <div className="mt-4 border-t border-emerald-800/80 pt-3.5">
-              <div className="mb-2 text-xs font-semibold text-emerald-200">
+              <div className="mb-2.5 text-xs font-semibold text-emerald-200">
                 Top Local Scores
               </div>
               {progress.highScores.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-emerald-800 py-5 text-center text-xs text-emerald-300/75">
+                <p className="rounded-xl border border-dashed border-emerald-800 py-6 text-center text-xs text-emerald-300/80">
                   Finish a run to record your first high score.
                 </p>
               ) : (
-                <div className="divide-y divide-emerald-800/60 rounded-xl border border-emerald-800 bg-emerald-900/40">
+                <div className="divide-y divide-emerald-800/60 rounded-xl border border-emerald-800/80 bg-emerald-900/45">
                   {progress.highScores.map((entry, idx) => (
                     <div
                       key={entry.id}
-                      className="flex items-center justify-between px-3.5 py-2 text-xs"
+                      className="flex items-center justify-between px-4 py-2.5 text-xs"
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="w-4 font-mono font-bold tabular-nums text-emerald-300/80">
+                        <span
+                          className={`w-4 font-mono font-bold tabular-nums ${
+                            idx === 0 ? 'text-amber-300' : 'text-emerald-300/80'
+                          }`}
+                        >
                           {idx + 1}.
                         </span>
                         <ParrotSvg paletteId={entry.skin} size={28} />
@@ -1267,6 +1517,9 @@ export const GameStage: React.FC<GameStageProps> = ({
                       </div>
                       <span className="font-mono text-[11px] tabular-nums text-amber-300">
                         {entry.fruits} fruit
+                        {entry.bestStreak && entry.bestStreak >= 2
+                          ? ` · ${Math.min(4, entry.bestStreak)}x`
+                          : ''}
                       </span>
                     </div>
                   ))}

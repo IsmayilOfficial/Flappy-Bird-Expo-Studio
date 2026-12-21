@@ -13,6 +13,7 @@ const LEGACY_BEST_KEY = 'flappy_expo_best_score_v1';
 const DEFAULT_PROGRESS: SavedProgress = {
   bestScore: 0,
   totalFruits: 0,
+  bestStreak: 0,
   selectedSkin: 'scarlet',
   unlockedMedals: [],
   highScores: [],
@@ -32,6 +33,7 @@ export function loadProgress(): SavedProgress {
       return {
         bestScore: Math.max(0, Number(parsed.bestScore) || 0),
         totalFruits: Math.max(0, Number(parsed.totalFruits) || 0),
+        bestStreak: Math.max(0, Number(parsed.bestStreak) || 0),
         selectedSkin: validSkin,
         unlockedMedals: Array.isArray(parsed.unlockedMedals)
           ? (parsed.unlockedMedals.filter((m) =>

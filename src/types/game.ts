@@ -24,11 +24,13 @@ export interface HighScoreEntry {
   fruits: number;
   skin: ParrotSkinId;
   timestamp: number;
+  bestStreak?: number;
 }
 
 export interface SavedProgress {
   bestScore: number;
   totalFruits: number;
+  bestStreak: number;
   selectedSkin: ParrotSkinId;
   unlockedMedals: MedalId[];
   highScores: HighScoreEntry[];
